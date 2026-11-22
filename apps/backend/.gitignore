@@ -1,0 +1,17 @@
+node_modules
+# Keep environment variables out of version control
+.env
+
+/src/generated/prisma
+
+# Local source backups
+*.backup-*
+*.before-*
+
+# Local AI coding assistant files
+.agents/
+.claude/
+.windsurf/
+
+# TypeScript build cache
+*.tsbuildinfo

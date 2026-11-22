@@ -1,0 +1,32 @@
+﻿# Node.js dependencies
+**/node_modules/
+
+# Build outputs
+**/dist/
+**/build/
+**/.next/
+**/coverage/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Prisma generated client
+**/src/generated/prisma/
+
+# Flutter and Dart
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+
+# Python
+**/__pycache__/
+**/.venv/
+
+# Logs
+**/*.log
+
+# Operating system
+.DS_Store
+Thumbs.db
