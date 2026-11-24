@@ -65,5 +65,78 @@ void main() {
         ),
       );
     });
+
+    test('sends custom headers', () async {
+      final api = ApiClient(
+        baseUri: Uri.parse('https://example.test/api/'),
+        client: MockClient((request) async {
+          expect(request.headers['Authorization'], 'Bearer test-token');
+          return http.Response('{"ok":true}', 200);
+        }),
+      );
+
+      addTearDown(api.close);
+
+      final result = await api.get(
+        'private',
+        headers: {'Authorization': 'Bearer test-token'},
+      );
+
+      expect(result, {'ok': true});
+    });
+
+    test('handles empty responses', () async {
+      final api = ApiClient(
+        baseUri: Uri.parse('https://example.test/api/'),
+        client: MockClient((request) async {
+          return http.Response('', 200);
+        }),
+      );
+
+      addTearDown(api.close);
+
+      final result = await api.get('empty');
+
+      expect(result, isNull);
+    });
+
+    test('handles plain text responses', () async {
+      final api = ApiClient(
+        baseUri: Uri.parse('https://example.test/api/'),
+        client: MockClient((request) async {
+          return http.Response('Server is ready', 200);
+        }),
+      );
+
+      addTearDown(api.close);
+
+      final result = await api.get('status');
+
+      expect(result, 'Server is ready');
+    });
+
+    test('handles request timeout', () async {
+      final api = ApiClient(
+        baseUri: Uri.parse('https://example.test/api/'),
+        timeout: const Duration(milliseconds: 10),
+        client: MockClient((request) async {
+          await Future.delayed(const Duration(milliseconds: 100));
+          return http.Response('{"status":"ok"}', 200);
+        }),
+      );
+
+      addTearDown(api.close);
+
+      await expectLater(
+        api.get('slow'),
+        throwsA(
+          isA<ApiException>().having(
+            (error) => error.message,
+            'message',
+            'The request timed out.',
+          ),
+        ),
+      );
+    });
   });
 }

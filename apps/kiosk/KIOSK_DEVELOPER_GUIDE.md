@@ -100,6 +100,7 @@ Theme files:
 
 * app\_colors.dart
 * app\_theme.dart
+* app_typography.dart
 
 
 
@@ -117,7 +118,8 @@ Available shared widgets:
 * AppTextField: Reusable input field with validation.
 * AppLoadingIndicator: Loading indicator.
 * AppErrorView: Error message with optional retry button.
-
+* AppCard: Reusable card component.
+* AppAppBar: Reusable application app bar.
 
 
 All shared widgets are located in:
@@ -197,7 +199,16 @@ AppRoutes.authentication,
 Use AppNavigation.back(context) to return
 
 to the previous screen.
+Use AppNavigation.replace(context, routeName) to replace
+the current screen with another screen.
 
+Use AppNavigation.resetToIdle(context) to clear the
+navigation stack and return to the Idle screen.
+
+Important:
+resetToIdle() only changes navigation.
+It does not end the student's session.
+Use SessionManager.endSession() separately when needed.
 
 
 Note: The current router uses temporary placeholder
@@ -224,6 +235,7 @@ Session files:
 
 * student\_session.dart: Stores student session data.
 * session\_manager.dart: Starts and ends student sessions.
+* session_scope.dart: Provides shared access to SessionManager across screens.
 
 
 
@@ -258,7 +270,36 @@ The same SessionManager instance should be shared
 
 with the features that need access to the student session.
 
+### Accessing the Student Session
 
+Use SessionScope to access the shared SessionManager
+from any screen inside the application.
+
+Import:
+
+```dart
+import 'package:unihub_kiosk/core/session/session_scope.dart';
+```
+
+Inside a widget's build() method:
+
+```dart
+
+final sessionManager = SessionScope.of(context);
+
+final currentSession = sessionManager.currentSession;
+
+final hasActiveSession = sessionManager.hasActiveSession;
+
+
+```
+
+
+Widgets that access SessionScope.of(context) inside build()
+automatically rebuild when the session changes.
+
+Use SessionScope.maybeOf(context) when the scope
+may not be available.
 
 
 
@@ -298,11 +339,31 @@ The API Client currently supports:
 
 * GET requests.
 * POST requests.
+* Custom request headers.
 * JSON request and response handling.
 * Request timeouts.
 * Centralized API exceptions.
 
+### Response Handling and Errors
 
+The ApiClient handles different response types:
+
+* JSON responses are decoded automatically.
+* Empty responses return null.
+* Plain text responses are returned as strings.
+* HTTP errors are reported using ApiException.
+
+Network errors and request timeouts are also
+reported using ApiException.
+
+If API_BASE_URL is missing or invalid,
+the ApiClient throws a StateError before sending the request.
+
+ApiException provides:
+
+* message: Error description.
+* statusCode: HTTP status code when available.
+* responseBody: Server response details when available.
 
 The Backend URL can be configured using:
 
@@ -409,7 +470,19 @@ Feature folders are ready for the assigned
 
 team members to start implementation.
 
+The feature folders currently contain placeholders only.
+They provide the agreed project structure, not completed
+screens or business functionality.
 
+Assigned developers are responsible for implementing
+and testing their own features.
+
+The shared Kiosk Foundation is provided for reuse,
+including theme, shared widgets, navigation,
+session management, and the API client.
+
+Backend integration must wait until the Backend API
+contract is finalized and approved by the team.
 
 The Backend integration will be completed
 
