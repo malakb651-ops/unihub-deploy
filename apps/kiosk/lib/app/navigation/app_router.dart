@@ -1,0 +1,71 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app_routes.dart';
+
+abstract final class AppRouter {
+  static const Map<String, String> _routeTitles = {
+    AppRoutes.idle: 'Idle Mode & Digital Notice Board',
+    AppRoutes.authentication: 'Student Authentication',
+    AppRoutes.home: 'Main Kiosk Menu',
+    AppRoutes.printing: 'PDF Printing',
+    AppRoutes.documents: 'Official Documents',
+    AppRoutes.assistant: 'UniMind AI & Campus Map',
+    AppRoutes.feedback: 'Feedback & Session End',
+  };
+
+  static Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    final title = _routeTitles[settings.name];
+
+    return MaterialPageRoute<dynamic>(
+      settings: settings,
+      builder: (_) => _RoutePlaceholderScreen(
+        title: title ?? 'Page Not Found',
+        routeName: settings.name ?? AppRoutes.idle,
+        isUnknown: title == null,
+      ),
+    );
+  }
+}
+
+class _RoutePlaceholderScreen extends StatelessWidget {
+  const _RoutePlaceholderScreen({
+    required this.title,
+    required this.routeName,
+    required this.isUnknown,
+  });
+
+  final String title;
+  final String routeName;
+  final bool isUnknown;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('UniHub Kiosk')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                isUnknown
+                    ? 'The requested route does not exist.'
+                    : 'This is a temporary screen placeholder.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(routeName, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
