@@ -122,6 +122,61 @@ Available shared widgets:
 * AppAppBar: Reusable application app bar.
 
 
+### Shared Widgets Usage Examples
+
+Import the shared widgets:
+
+```dart
+import 'package:material_ui/material_ui.dart';
+import 'package:unihub_kiosk/shared/widgets/app_app_bar.dart';
+import 'package:unihub_kiosk/shared/widgets/app_card.dart';
+```
+
+#### 1. Using AppAppBar
+
+Use AppAppBar as the Scaffold appBar:
+
+```dart
+Scaffold(
+  appBar: const AppAppBar(
+    title: 'Main Kiosk Menu',
+    centerTitle: true,
+  ),
+  body: const Center(
+    child: Text('Welcome to UniHub Kiosk'),
+  ),
+);
+```
+
+Available properties:
+
+* title: Required screen title.
+* leading: Optional leading widget.
+* actions: Optional list of action widgets.
+* centerTitle: Controls title alignment.
+* automaticallyImplyLeading: Controls automatic leading behavior.
+
+#### 2. Using AppCard
+
+Use AppCard to display content inside a reusable card:
+
+```dart
+AppCard(
+  padding: const EdgeInsets.all(16),
+  child: const Text('Student Information'),
+);
+```
+
+Available properties:
+
+* child: Required card content.
+* onTap: Optional tap callback.
+* padding: Internal card spacing.
+* margin: External card spacing.
+* elevation: Card shadow elevation.
+
+Cards should follow the centralized application theme.
+
 All shared widgets are located in:
 
 

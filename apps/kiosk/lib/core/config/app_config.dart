@@ -15,6 +15,7 @@ abstract final class AppConfig {
 
     if (uri == null ||
         !uri.hasAuthority ||
+        uri.host.isEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
       return null;
     }
