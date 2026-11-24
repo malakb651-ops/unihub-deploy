@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
+import 'app_typography.dart';
 
 abstract final class AppTheme {
   static ThemeData get light {
     return ThemeData(
       useMaterial3: true,
+      textTheme: AppTypography.textTheme,
 
       colorScheme:
           ColorScheme.fromSeed(
@@ -14,6 +16,7 @@ abstract final class AppTheme {
           ).copyWith(
             primary: AppColors.primary,
             secondary: AppColors.secondary,
+            tertiary: AppColors.accent,
             surface: AppColors.surface,
             error: AppColors.error,
           ),
