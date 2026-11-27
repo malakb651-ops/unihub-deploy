@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_routes.dart';
+import '../../features/assistant/data/repositories/groq_rag_assistant_repository.dart';
+import '../../features/assistant/data/services/windows_tts_voice_service.dart';
+import '../../features/assistant/presentation/assistant_screen.dart';
 
 abstract final class AppRouter {
   static const Map<String, String> _routeTitles = {
@@ -14,6 +17,24 @@ abstract final class AppRouter {
   };
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    if (settings.name == AppRoutes.assistant) {
+      return MaterialPageRoute<dynamic>(
+        settings: settings,
+        builder: (context) => AssistantScreen(
+          repository: GroqRagAssistantRepository(),
+          voiceService: WindowsTtsVoiceService(),
+          initialIsArabic: true,
+          inactivityTimeout: const Duration(seconds: 35),
+          timeoutWarningDuration: const Duration(seconds: 10),
+          onBackToMenu: () =>
+              Navigator.of(context).pushReplacementNamed(AppRoutes.home),
+          onEndSession: () =>
+              Navigator.of(context)
+                  .pushNamedAndRemoveUntil(AppRoutes.feedback, (_) => false),
+        ),
+      );
+    }
+
     final title = _routeTitles[settings.name];
 
     return MaterialPageRoute<dynamic>(

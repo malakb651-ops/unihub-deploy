@@ -1,0 +1,222 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../assistant_design.dart';
+import '../assistant_strings.dart';
+import 'pulsing_mic_button.dart';
+
+/// Dark futuristic input bar with text box, glowing mic, stop button, and send button.
+class ChatInputField extends StatefulWidget {
+  const ChatInputField({
+    super.key,
+    required this.onSend,
+    required this.onVoice,
+    required this.onStopVoice,
+    required this.isBusy,
+    required this.isListening,
+    required this.isSpeaking,
+    this.strings = const AssistantStrings(isArabic: true),
+  });
+
+  final ValueChanged<String> onSend;
+  final VoidCallback onVoice;
+  final VoidCallback onStopVoice;
+  final bool isBusy;
+  final bool isListening;
+  final bool isSpeaking;
+  final AssistantStrings strings;
+
+  @override
+  State<ChatInputField> createState() => _ChatInputFieldState();
+}
+
+class _ChatInputFieldState extends State<ChatInputField> {
+  final TextEditingController _textController = TextEditingController();
+
+  void _submit() {
+    final text = _textController.text.trim();
+    if (text.isEmpty || widget.isBusy) return;
+
+    widget.onSend(text);
+    _textController.clear();
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  OutlineInputBorder _border(Color color, {double width = 1.2}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AssistantDesign.controlRadius),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final micEnabled = !widget.isBusy && !widget.isSpeaking;
+
+    return Container(
+      padding: const EdgeInsets.all(AssistantDesign.space2),
+      decoration: const BoxDecoration(
+        color: AssistantDesign.panelSurface,
+        border: Border(top: BorderSide(color: AssistantDesign.panelBorder)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _textController,
+              enabled: !widget.isBusy,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _submit(),
+              minLines: 1,
+              maxLines: 3,
+              cursorColor: AssistantDesign.accentCyan,
+              style: const TextStyle(
+                color: AssistantDesign.textPrimary,
+                fontSize: AssistantDesign.textBody,
+              ),
+              decoration: InputDecoration(
+                hintText: widget.strings.inputHint,
+                hintStyle: const TextStyle(
+                  color: AssistantDesign.textSecondary,
+                  fontSize: AssistantDesign.textBody,
+                ),
+                filled: true,
+                fillColor: AssistantDesign.panelElevated,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 20,
+                ),
+                prefixIcon: const Icon(
+                  Icons.auto_awesome_outlined,
+                  color: AssistantDesign.accentCyan,
+                  size: 24,
+                ),
+                border: _border(AssistantDesign.panelBorder),
+                enabledBorder: _border(AssistantDesign.panelBorder),
+                disabledBorder: _border(AssistantDesign.panelBorder),
+                focusedBorder: _border(AssistantDesign.accentCyan, width: 1.6),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          PulsingMicButton(
+            isListening: widget.isListening,
+            tooltipListening: widget.strings.micTooltipListening,
+            tooltipIdle: widget.strings.micTooltipIdle,
+            onPressed: micEnabled ? widget.onVoice : null,
+          ),
+          if (widget.isListening) ...[
+            const SizedBox(width: 10),
+            _StopRecordingButton(
+              tooltip: widget.strings.isArabic
+                  ? 'إيقاف التسجيل وإرسال'
+                  : 'Stop recording & send',
+              onPressed: widget.onStopVoice,
+            ),
+          ],
+          const SizedBox(width: 12),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _textController,
+            builder: (context, value, _) {
+              final canSend = !widget.isBusy && value.text.trim().isNotEmpty;
+              return _SendButton(
+                enabled: canSend,
+                tooltip: widget.strings.sendTooltip,
+                onPressed: _submit,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StopRecordingButton extends StatelessWidget {
+  const _StopRecordingButton({required this.tooltip, required this.onPressed});
+
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AssistantDesign.controlRadius),
+      side: const BorderSide(
+        color: AssistantDesign.statusListening,
+        width: 1.8,
+      ),
+    );
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AssistantDesign.statusListening.withValues(alpha: 0.2),
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onPressed,
+          child: const SizedBox(
+            width: AssistantDesign.touchTarget,
+            height: AssistantDesign.touchTarget,
+            child: Icon(
+              Icons.stop_rounded,
+              size: 34,
+              color: AssistantDesign.statusListening,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatelessWidget {
+  const _SendButton({
+    required this.enabled,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AssistantDesign.controlRadius);
+
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        width: AssistantDesign.touchTarget,
+        height: AssistantDesign.touchTarget,
+        decoration: BoxDecoration(
+          gradient: enabled ? AssistantDesign.userBubbleGradient : null,
+          color: enabled ? null : AssistantDesign.panelElevated,
+          borderRadius: radius,
+          border: enabled
+              ? null
+              : Border.all(color: AssistantDesign.panelBorder),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: enabled ? onPressed : null,
+            child: Icon(
+              Icons.arrow_upward_rounded,
+              size: 30,
+              color: enabled ? Colors.white : AssistantDesign.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
