@@ -146,7 +146,7 @@ class AssistantController extends ChangeNotifier {
 
     String spokenText = '';
     try {
-      spokenText = await _voiceService.listen();
+      spokenText = await _voiceService.listen(isArabic: _isArabic);
     } catch (_) {
       spokenText = '';
     } finally {
@@ -196,6 +196,8 @@ class AssistantController extends ChangeNotifier {
 
   void clearConversation() {
     _session++;
+    _voiceService.stopSpeaking();
+    _voiceService.stopListening();
 
     _isLoading = false;
     _isListening = false;
@@ -217,6 +219,8 @@ class AssistantController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _voiceService.stopSpeaking();
+    _voiceService.stopListening();
     super.dispose();
   }
 }

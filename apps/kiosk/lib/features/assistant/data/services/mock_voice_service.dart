@@ -2,19 +2,21 @@ import 'voice_service.dart';
 
 class MockVoiceService implements VoiceService {
   @override
-  Future<String> listen() async {
-    // Simulate voice input.
-    await Future.delayed(const Duration(seconds: 1));
-
-    return 'This is a simulated voice message.';
-  }
-
-  @override
-  Future<void> speak(String text) async {
-    // Simulate voice output.
-    await Future.delayed(const Duration(milliseconds: 500));
+  Future<String> listen({bool isArabic = true}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    return isArabic
+        ? 'أين يوجد مكتب التدريب والخدمات؟'
+        : 'Where is the Training and Services Office?';
   }
 
   @override
   Future<void> stopListening() async {}
+
+  @override
+  Future<void> speak(String text) async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+
+  @override
+  Future<void> stopSpeaking() async {}
 }
