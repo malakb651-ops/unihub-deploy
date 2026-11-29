@@ -15,15 +15,17 @@ class ChatInputField extends StatefulWidget {
     required this.isListening,
     required this.isSpeaking,
     this.strings = const AssistantStrings(isArabic: true),
+    this.onUserActivity,
   });
 
   final ValueChanged<String> onSend;
-  final VoidCallback onVoice;
+  final Future<String> Function() onVoice;
   final VoidCallback onStopVoice;
   final bool isBusy;
   final bool isListening;
   final bool isSpeaking;
   final AssistantStrings strings;
+  final VoidCallback? onUserActivity;
 
   @override
   State<ChatInputField> createState() => _ChatInputFieldState();
@@ -31,6 +33,7 @@ class ChatInputField extends StatefulWidget {
 
 class _ChatInputFieldState extends State<ChatInputField> {
   final TextEditingController _textController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
 
   void _submit() {
     final text = _textController.text.trim();
@@ -40,9 +43,25 @@ class _ChatInputFieldState extends State<ChatInputField> {
     _textController.clear();
   }
 
+  Future<void> _handleVoice() async {
+    widget.onUserActivity?.call();
+    final spoken = (await widget.onVoice()).trim();
+    if (!mounted || spoken.isEmpty) return;
+
+    final existing = _textController.text.trim();
+    final next = existing.isEmpty ? spoken : '$existing $spoken';
+    _textController.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _focusNode.requestFocus();
+    widget.onUserActivity?.call();
+  }
+
   @override
   void dispose() {
     _textController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -68,6 +87,8 @@ class _ChatInputFieldState extends State<ChatInputField> {
           Expanded(
             child: TextField(
               controller: _textController,
+              focusNode: _focusNode,
+              onChanged: (_) => widget.onUserActivity?.call(),
               enabled: !widget.isBusy,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _submit(),
@@ -107,14 +128,14 @@ class _ChatInputFieldState extends State<ChatInputField> {
             isListening: widget.isListening,
             tooltipListening: widget.strings.micTooltipListening,
             tooltipIdle: widget.strings.micTooltipIdle,
-            onPressed: micEnabled ? widget.onVoice : null,
+            onPressed: micEnabled ? _handleVoice : null,
           ),
           if (widget.isListening) ...[
             const SizedBox(width: 10),
             _StopRecordingButton(
               tooltip: widget.strings.isArabic
-                  ? 'إيقاف التسجيل وإرسال'
-                  : 'Stop recording & send',
+                  ? 'إيقاف التسجيل'
+                  : 'Stop recording',
               onPressed: widget.onStopVoice,
             ),
           ],

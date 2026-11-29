@@ -11,8 +11,9 @@ import 'widgets/typing_indicator.dart';
 
 class ChatPanel extends StatefulWidget {
   final AssistantController controller;
+  final VoidCallback? onUserActivity;
 
-  const ChatPanel({super.key, required this.controller});
+  const ChatPanel({super.key, required this.controller, this.onUserActivity});
 
   @override
   State<ChatPanel> createState() => _ChatPanelState();
@@ -199,6 +200,8 @@ class _ChatPanelState extends State<ChatPanel> {
           : null,
       onListen: isReply ? () => controller.speakMessage(message) : null,
       listenEnabled: !isBusy,
+      isSpeaking:
+          controller.isSpeaking && controller.speakingMessageId == message.id,
       onRetry: isError && controller.canRetry ? controller.retryLast : null,
     );
   }
@@ -362,7 +365,8 @@ class _ChatPanelState extends State<ChatPanel> {
             ChatInputField(
               strings: strings,
               onSend: controller.sendTextMessage,
-              onVoice: controller.sendVoiceMessage,
+              onVoice: controller.listenToText,
+              onUserActivity: widget.onUserActivity,
               onStopVoice: controller.stopVoiceListening,
               isBusy: controller.isLoading || controller.isListening,
               isListening: controller.isListening,

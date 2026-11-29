@@ -1,4 +1,3 @@
-// ignore_for_file: prefer_initializing_formals
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/assistant_repository.dart';
@@ -15,12 +14,10 @@ class AssistantController extends ChangeNotifier {
   final VoiceService _voiceService;
 
   AssistantController({
-    required AssistantRepository repository,
-    required VoiceService voiceService,
+    required this._repository,
+    required this._voiceService,
     bool initialIsArabic = true,
-  }) : _repository = repository,
-       _voiceService = voiceService,
-       _isArabic = initialIsArabic {
+  }) : _isArabic = initialIsArabic {
     _addGreeting();
   }
 
@@ -30,8 +27,11 @@ class AssistantController extends ChangeNotifier {
   bool _isLoading = false;
   bool _isListening = false;
   bool _isSpeaking = false;
+  String? _speakingMessageId;
   bool _disposed = false;
 
+  /// Bumped when the conversation is cleared, so a late reply from the old
+  /// conversation is dropped instead of landing in the new one.
   int _session = 0;
 
   AssistantReply? _lastReply;
@@ -45,6 +45,7 @@ class AssistantController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isListening => _isListening;
   bool get isSpeaking => _isSpeaking;
+  String? get speakingMessageId => _speakingMessageId;
   AssistantReply? get lastReply => _lastReply;
   String? get errorMessageId => _errorMessageId;
 
@@ -60,7 +61,15 @@ class AssistantController extends ChangeNotifier {
 
   void toggleLanguage() {
     _isArabic = !_isArabic;
-    clearConversation();
+    if (_messages.length == 1 && !_messages.first.isFromUser) {
+      _messages[0] = ChatMessage(
+        id: _messages[0].id,
+        text: strings.greeting,
+        sender: MessageSender.assistant,
+        timestamp: _messages[0].timestamp,
+      );
+    }
+    _notify();
   }
 
   void _addGreeting() {
@@ -114,7 +123,6 @@ class AssistantController extends ChangeNotifier {
         sender: MessageSender.assistant,
       ).id;
     } finally {
-      // Do not let an old request change the new conversation state.
       if (session == _session) {
         _isLoading = false;
         _notify();
@@ -137,8 +145,8 @@ class AssistantController extends ChangeNotifier {
     await sendTextMessage(text);
   }
 
-  Future<void> sendVoiceMessage() async {
-    if (_isListening || _isLoading || _isSpeaking) return;
+  Future<String> listenToText() async {
+    if (_isListening || _isLoading || _isSpeaking) return '';
 
     final session = _session;
     _isListening = true;
@@ -156,14 +164,8 @@ class AssistantController extends ChangeNotifier {
       }
     }
 
-    if (session != _session || spokenText.trim().isEmpty) return;
-
-    await sendTextMessage(spokenText);
-
-    final reply = _lastReply;
-    if (session != _session || reply == null || _errorMessageId != null) return;
-
-    await _speak(reply.text);
+    if (session != _session) return '';
+    return spokenText.trim();
   }
 
   Future<void> stopVoiceListening() async {
@@ -171,15 +173,28 @@ class AssistantController extends ChangeNotifier {
     await _voiceService.stopListening();
   }
 
-  Future<void> speakMessage(ChatMessage message) async {
-    if (_isListening || _isLoading || _isSpeaking) return;
-    await _speak(message.text);
+  Future<void> stopSpeaking() async {
+    if (!_isSpeaking) return;
+    await _voiceService.stopSpeaking();
+    _isSpeaking = false;
+    _speakingMessageId = null;
+    _notify();
   }
 
-  Future<void> _speak(String text) async {
+  Future<void> speakMessage(ChatMessage message) async {
+    if (_isSpeaking && _speakingMessageId == message.id) {
+      await stopSpeaking();
+      return;
+    }
+    if (_isListening || _isLoading || _isSpeaking) return;
+    await _speak(message.text, messageId: message.id);
+  }
+
+  Future<void> _speak(String text, {String? messageId}) async {
     final session = _session;
 
     _isSpeaking = true;
+    _speakingMessageId = messageId;
     _notify();
 
     try {
@@ -189,11 +204,13 @@ class AssistantController extends ChangeNotifier {
     } finally {
       if (session == _session) {
         _isSpeaking = false;
+        _speakingMessageId = null;
         _notify();
       }
     }
   }
 
+  /// Clears conversation & temporary session state for student privacy.
   void clearConversation() {
     _session++;
     _voiceService.stopSpeaking();
@@ -202,6 +219,7 @@ class AssistantController extends ChangeNotifier {
     _isLoading = false;
     _isListening = false;
     _isSpeaking = false;
+    _speakingMessageId = null;
 
     _messages.clear();
     _lastReply = null;

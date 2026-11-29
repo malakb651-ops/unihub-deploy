@@ -24,7 +24,7 @@ abstract final class AppRouter {
           repository: GroqRagAssistantRepository(),
           voiceService: WindowsTtsVoiceService(),
           initialIsArabic: true,
-          inactivityTimeout: const Duration(seconds: 35),
+          inactivityTimeout: const Duration(seconds: 90),
           timeoutWarningDuration: const Duration(seconds: 10),
           onBackToMenu: () =>
               Navigator.of(context).pushReplacementNamed(AppRoutes.home),

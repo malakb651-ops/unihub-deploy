@@ -359,7 +359,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         border: Border.all(color: AssistantDesign.panelBorder),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ChatPanel(controller: _controller),
+      child: ChatPanel(
+        controller: _controller,
+        onUserActivity: _resetInactivityTimer,
+      ),
     );
   }
 }

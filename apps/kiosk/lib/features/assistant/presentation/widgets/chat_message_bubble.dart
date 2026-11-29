@@ -14,6 +14,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.locationLabel,
     this.onListen,
     this.listenEnabled = true,
+    this.isSpeaking = false,
     this.onRetry,
   });
 
@@ -23,6 +24,7 @@ class ChatMessageBubble extends StatelessWidget {
   final String? locationLabel;
   final VoidCallback? onListen;
   final bool listenEnabled;
+  final bool isSpeaking;
   final VoidCallback? onRetry;
 
   static const double _maxBubbleWidth = 560;
@@ -165,9 +167,13 @@ class ChatMessageBubble extends StatelessWidget {
               children: [
                 if (onListen != null)
                   _ActionButton(
-                    icon: Icons.volume_up_outlined,
-                    label: strings.listenAction,
-                    onPressed: listenEnabled ? onListen : null,
+                    icon: isSpeaking
+                        ? Icons.stop_rounded
+                        : Icons.volume_up_outlined,
+                    label: isSpeaking
+                        ? (strings.isArabic ? 'إيقاف القراءة' : 'Stop')
+                        : strings.listenAction,
+                    onPressed: (listenEnabled || isSpeaking) ? onListen : null,
                   ),
                 if (onRetry != null)
                   _ActionButton(
