@@ -21,6 +21,7 @@ class ChatMessageBubble extends StatelessWidget {
     this.onSelectClarification,
     this.suggestedAction,
     this.onActionTap,
+    this.onContinueOnPhone,
   });
 
   final ChatMessage message;
@@ -35,6 +36,7 @@ class ChatMessageBubble extends StatelessWidget {
   final ValueChanged<String>? onSelectClarification;
   final AssistantAction? suggestedAction;
   final ValueChanged<String>? onActionTap;
+  final VoidCallback? onContinueOnPhone;
 
   static const double _maxBubbleWidth = 560;
   static const double _bubbleRadius = 18;
@@ -162,7 +164,8 @@ class ChatMessageBubble extends StatelessWidget {
     final hasButtons =
         onListen != null ||
         onRetry != null ||
-        (suggestedAction != null && onActionTap != null);
+        (suggestedAction != null && onActionTap != null) ||
+        onContinueOnPhone != null;
 
     final hasClarifications =
         clarificationOptions.isNotEmpty && onSelectClarification != null;
@@ -207,6 +210,14 @@ class ChatMessageBubble extends StatelessWidget {
                     onPressed: () {
                       onActionTap!(suggestedAction!.routeName);
                     },
+                  ),
+                if (onContinueOnPhone != null)
+                  _ActionButton(
+                    icon: Icons.qr_code_2_rounded,
+                    label: strings.isArabic
+                        ? 'كمّل على موبايلك'
+                        : 'Continue on phone',
+                    onPressed: onContinueOnPhone,
                   ),
               ],
             ),

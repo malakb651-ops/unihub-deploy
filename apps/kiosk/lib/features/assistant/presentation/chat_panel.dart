@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/assistant_reply.dart';
 import '../models/chat_message.dart';
+import '../models/handover_payload.dart';
 import 'assistant_controller.dart';
 import 'assistant_design.dart';
 import 'assistant_strings.dart';
 import 'widgets/assistant_avatar.dart';
 import 'widgets/chat_input_field.dart';
 import 'widgets/chat_message_bubble.dart';
+import 'widgets/handover_qr_dialog.dart';
 import 'widgets/typing_indicator.dart';
 
 class ChatPanel extends StatefulWidget {
@@ -22,6 +25,30 @@ class ChatPanel extends StatefulWidget {
 class _ChatPanelState extends State<ChatPanel> {
   final ScrollController _scrollController = ScrollController();
   int _lastScrollKey = 0;
+
+  void _openHandover(
+    BuildContext context,
+    ChatMessage message,
+    AssistantReply? replyData,
+    bool isArabic,
+  ) {
+    widget.onUserActivity?.call();
+    HandoverPayload buildPayload() => HandoverPayload.fromReply(
+      replyText: message.text,
+      isArabic: isArabic,
+      location: replyData?.suggestedLocation,
+      suggestedAction: replyData?.suggestedAction,
+    );
+
+    showDialog<void>(
+      context: context,
+      builder: (_) => HandoverQrDialog(
+        initialPayload: buildPayload(),
+        isArabic: isArabic,
+        onRegenerate: buildPayload,
+      ),
+    );
+  }
 
   void _sendPrompt(String prompt) {
     final controller = widget.controller;
@@ -229,6 +256,9 @@ class _ChatPanelState extends State<ChatPanel> {
               controller.stopSpeaking();
               Navigator.of(context).pushNamed(routeName);
             }
+          : null,
+      onContinueOnPhone: isReply
+          ? () => _openHandover(context, message, replyData, strings.isArabic)
           : null,
     );
   }
