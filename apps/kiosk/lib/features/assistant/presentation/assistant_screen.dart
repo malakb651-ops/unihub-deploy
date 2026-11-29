@@ -19,9 +19,11 @@ class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
     super.key,
     required this.repository,
+    this.offlineRepository,
     required this.voiceService,
     this.initialIsArabic = true,
     this.startInStandby = true,
+    this.isDemoMode = false,
     this.onBackToMenu,
     this.onEndSession,
     this.onSessionTimeout,
@@ -31,9 +33,11 @@ class AssistantScreen extends StatefulWidget {
   });
 
   final AssistantRepository repository;
+  final AssistantRepository? offlineRepository;
   final VoiceService voiceService;
   final bool initialIsArabic;
   final bool startInStandby;
+  final bool isDemoMode;
   final VoidCallback? onBackToMenu;
   final VoidCallback? onEndSession;
   final VoidCallback? onSessionTimeout;
@@ -59,8 +63,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _inStandby = widget.startInStandby;
     _controller = AssistantController(
       repository: widget.repository,
+      offlineRepository: widget.offlineRepository,
       voiceService: widget.voiceService,
       initialIsArabic: widget.initialIsArabic,
+      initialIsDemoMode: widget.isDemoMode,
     );
 
     _controller.addListener(_onControllerActivity);
@@ -288,12 +294,26 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                 _AssistantHeader(
                                   controller: _controller,
                                   strings: strings,
+                                  isDemoMode: _controller.isDemoMode,
                                   onNewChat: _confirmNewChat,
                                   onBackToMenu: widget.onBackToMenu,
                                   onEndSession: widget.onEndSession != null
                                       ? _handleEndSession
                                       : null,
                                 ),
+                                if (_controller.isOffline ||
+                                    _controller.isDemoMode) ...[
+                                  _ConnectivityBanner(
+                                    isOffline: _controller.isOffline,
+                                    isDemoMode: _controller.isDemoMode,
+                                    isArabic: isArabic,
+                                    onRetry: _controller.checkConnectivity,
+                                    onExitDemo: _controller.toggleDemoMode,
+                                  ),
+                                  const SizedBox(
+                                    height: AssistantDesign.space2,
+                                  ),
+                                ],
                                 const SizedBox(height: AssistantDesign.space3),
                                 Expanded(
                                   child: LayoutBuilder(
@@ -476,6 +496,7 @@ class _AssistantHeader extends StatelessWidget {
   const _AssistantHeader({
     required this.controller,
     required this.strings,
+    required this.isDemoMode,
     required this.onNewChat,
     this.onBackToMenu,
     this.onEndSession,
@@ -483,6 +504,7 @@ class _AssistantHeader extends StatelessWidget {
 
   final AssistantController controller;
   final AssistantStrings strings;
+  final bool isDemoMode;
   final VoidCallback onNewChat;
   final VoidCallback? onBackToMenu;
   final VoidCallback? onEndSession;
@@ -512,7 +534,10 @@ class _AssistantHeader extends StatelessWidget {
             ),
             const SizedBox(width: AssistantDesign.space2),
           ],
-          const AssistantAvatar(size: 56, showGlow: true),
+          GestureDetector(
+            onLongPress: controller.toggleDemoMode,
+            child: const AssistantAvatar(size: 56, showGlow: true),
+          ),
           const SizedBox(width: AssistantDesign.space2),
           Expanded(
             child: Column(
@@ -535,6 +560,35 @@ class _AssistantHeader extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                if (isDemoMode) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AssistantDesign.statusThinking.withValues(
+                        alpha: 0.14,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AssistantDesign.statusThinking.withValues(
+                          alpha: 0.55,
+                        ),
+                      ),
+                    ),
+                    child: const Text(
+                      'DEMO MODE - PRESET ANSWERS',
+                      style: TextStyle(
+                        color: AssistantDesign.statusThinking,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -598,6 +652,83 @@ class _AssistantHeader extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AssistantDesign.controlRadius),
+      ),
+    );
+  }
+}
+
+class _ConnectivityBanner extends StatelessWidget {
+  const _ConnectivityBanner({
+    required this.isOffline,
+    required this.isDemoMode,
+    required this.isArabic,
+    required this.onRetry,
+    required this.onExitDemo,
+  });
+
+  final bool isOffline;
+  final bool isDemoMode;
+  final bool isArabic;
+  final VoidCallback onRetry;
+  final VoidCallback onExitDemo;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = isDemoMode
+        ? AssistantDesign.accentCyan
+        : const Color(0xFFF59E0B);
+
+    final text = isDemoMode
+        ? (isArabic
+              ? 'وضع العرض التجريبي مفعّل — إجابات محفوظة مسبقاً، وليست إجابات AI مباشرة.'
+              : 'Demo Mode active — preset answers, not live AI responses.')
+        : (isArabic
+              ? 'لا يمكن الوصول إلى الإنترنت حالياً — سنستخدم الإجابات المحلية المتاحة.'
+              : 'Internet is unavailable — available local answers will be used.');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isDemoMode ? Icons.science_outlined : Icons.wifi_off_rounded,
+            color: accent,
+            size: 22,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: AssistantDesign.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: isDemoMode ? onExitDemo : onRetry,
+            style: TextButton.styleFrom(
+              foregroundColor: accent,
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            child: Text(
+              isDemoMode
+                  ? (isArabic ? 'إيقاف Demo' : 'Exit Demo')
+                  : (isArabic ? 'إعادة الفحص' : 'Retry'),
+            ),
+          ),
+        ],
       ),
     );
   }

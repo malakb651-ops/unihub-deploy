@@ -2,10 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_routes.dart';
 import '../../features/assistant/data/repositories/groq_rag_assistant_repository.dart';
+import '../../features/assistant/data/repositories/mock_assistant_repository.dart';
 import '../../features/assistant/data/services/windows_tts_voice_service.dart';
 import '../../features/assistant/presentation/assistant_screen.dart';
 
 abstract final class AppRouter {
+  static const bool _demoMode = bool.fromEnvironment(
+    'DEMO_MODE',
+    defaultValue: false,
+  );
   static const Map<String, String> _routeTitles = {
     AppRoutes.idle: 'Idle Mode & Digital Notice Board',
     AppRoutes.authentication: 'Student Authentication',
@@ -22,7 +27,9 @@ abstract final class AppRouter {
         settings: settings,
         builder: (context) => AssistantScreen(
           repository: GroqRagAssistantRepository(),
+          offlineRepository: MockAssistantRepository(),
           voiceService: WindowsTtsVoiceService(),
+          isDemoMode: _demoMode,
           initialIsArabic: true,
           inactivityTimeout: const Duration(seconds: 90),
           timeoutWarningDuration: const Duration(seconds: 10),

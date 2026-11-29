@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/assistant_repository.dart';
+import '../data/services/connectivity_monitor.dart';
 import '../data/services/voice_service.dart';
 import '../models/assistant_reply.dart';
 import '../models/chat_message.dart';
@@ -14,20 +15,33 @@ enum AssistantStatus { ready, listening, thinking, speaking }
 
 class AssistantController extends ChangeNotifier {
   final AssistantRepository _repository;
+  final AssistantRepository _offlineRepository;
   final VoiceService _voiceService;
 
+  final ConnectivityMonitor _connectivity = ConnectivityMonitor();
+  late final Future<void> _connectivityReady;
+
   AssistantController({
-    required this._repository,
-    required this._voiceService,
+    required AssistantRepository repository,
+    required VoiceService voiceService,
+    AssistantRepository? offlineRepository,
     bool initialIsArabic = true,
-  }) : _isArabic = initialIsArabic {
+    bool initialIsDemoMode = false,
+  }) : _repository = repository,
+       _offlineRepository = offlineRepository ?? repository,
+       _voiceService = voiceService,
+       _isArabic = initialIsArabic,
+       _isDemoMode = initialIsDemoMode {
     _addGreeting();
+    _connectivityReady = _connectivity.start(_handleConnectivityChanged);
   }
 
   final List<ChatMessage> _messages = [];
   final Map<String, AssistantReply> _repliesByMessageId = {};
 
   bool _isArabic;
+  bool _isDemoMode;
+  bool _isOffline = false;
   bool _isLoading = false;
   bool _isListening = false;
   bool _isSpeaking = false;
@@ -49,6 +63,8 @@ class AssistantController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isListening => _isListening;
   bool get isSpeaking => _isSpeaking;
+  bool get isDemoMode => _isDemoMode;
+  bool get isOffline => _isOffline;
   String? get speakingMessageId => _speakingMessageId;
   AssistantReply? get lastReply => _lastReply;
   AssistantReply? replyFor(String messageId) => _repliesByMessageId[messageId];
@@ -62,6 +78,24 @@ class AssistantController extends ChangeNotifier {
     if (_isLoading) return AssistantStatus.thinking;
     if (_isSpeaking) return AssistantStatus.speaking;
     return AssistantStatus.ready;
+  }
+
+  void _handleConnectivityChanged(bool isOnline) {
+    final offline = !isOnline;
+    if (_isOffline == offline) return;
+
+    _isOffline = offline;
+    _notify();
+  }
+
+  Future<void> checkConnectivity() async {
+    final online = await _connectivity.checkNow();
+    _handleConnectivityChanged(online);
+  }
+
+  void toggleDemoMode() {
+    _isDemoMode = !_isDemoMode;
+    _notify();
   }
 
   void toggleLanguage() {
@@ -128,7 +162,17 @@ class AssistantController extends ChangeNotifier {
     _notify();
 
     try {
-      final reply = await _repository.sendMessage(trimmed, history: history);
+      await _connectivityReady;
+      if (session != _session) return;
+
+      final activeRepository = (_isDemoMode || _isOffline)
+          ? _offlineRepository
+          : _repository;
+
+      final reply = await activeRepository.sendMessage(
+        trimmed,
+        history: history,
+      );
       if (session != _session) return;
 
       _lastReply = reply;
@@ -273,6 +317,7 @@ class AssistantController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _connectivity.dispose();
     _voiceService.stopSpeaking();
     _voiceService.stopListening();
     _voiceService.clearSpeechCache();
