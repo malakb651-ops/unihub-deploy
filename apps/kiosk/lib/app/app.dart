@@ -6,6 +6,11 @@ import '../core/theme/app_theme.dart';
 import 'navigation/app_router.dart';
 import 'navigation/app_routes.dart';
 
+const bool _launchUniMindDirectly = bool.fromEnvironment(
+  'UNIMIND_ONLY',
+  defaultValue: false,
+);
+
 class UniHubKioskApp extends StatefulWidget {
   const UniHubKioskApp({super.key});
 
@@ -36,7 +41,9 @@ class _UniHubKioskAppState extends State<UniHubKioskApp> {
         title: 'UniHub Kiosk',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
-        initialRoute: AppRoutes.idle,
+        initialRoute: _launchUniMindDirectly
+            ? AppRoutes.assistant
+            : AppRoutes.idle,
         onGenerateRoute: AppRouter.onGenerateRoute,
       ),
     );

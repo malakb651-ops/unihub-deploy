@@ -9,36 +9,33 @@ import '../../models/conversation_turn.dart';
 import 'assistant_repository.dart';
 import 'mock_assistant_repository.dart';
 
-/// Smart RAG-style repository backed by Groq LLM with verified Delta
+/// UniMind repository backed by the UniHub Backend Proxy with verified Delta
 /// Technological University (DTU) & UniHub Kiosk knowledge, plus automatic
-/// fallback to [MockAssistantRepository] when offline or without an API key.
+/// fallback to [MockAssistantRepository] when the Backend is unavailable.
+String _resolveChatEndpoint(String value) {
+  final baseUrl = value.trim().replaceFirst(RegExp(r'/+$'), '');
+  return baseUrl.endsWith('/ai/chat') ? baseUrl : '$baseUrl/ai/chat';
+}
+
 class GroqRagAssistantRepository implements AssistantRepository {
+  static const String _accessToken = String.fromEnvironment(
+    'UNIHUB_ACCESS_TOKEN',
+    defaultValue: '',
+  );
   GroqRagAssistantRepository({
     AssistantRepository? fallback,
-    String? apiKey,
-    String? endpoint,
-    String? model,
+    String? backendUrl,
   }) : _fallback = fallback ?? MockAssistantRepository(),
-       _apiKey =
-           apiKey ??
-           const String.fromEnvironment('CHAT_API_KEY', defaultValue: ''),
-       _endpoint =
-           endpoint ??
-           const String.fromEnvironment(
-             'CHAT_ENDPOINT',
-             defaultValue: 'https://api.groq.com/openai/v1/chat/completions',
-           ),
-       _model =
-           model ??
-           const String.fromEnvironment(
-             'CHAT_MODEL',
-             defaultValue: 'openai/gpt-oss-20b',
-           );
+       _backendUrl = _resolveChatEndpoint(
+         backendUrl ??
+             const String.fromEnvironment(
+               'UNIHUB_BACKEND_URL',
+               defaultValue: 'http://localhost:3000',
+             ),
+       );
 
   final AssistantRepository _fallback;
-  final String _apiKey;
-  final String _endpoint;
-  final String _model;
+  final String _backendUrl;
 
   static final RegExp _arabicRegex = RegExp(r'[\u0600-\u06FF]');
 
@@ -264,10 +261,6 @@ Verified Knowledge Base — Delta Technological University (DTU):
       history: history,
     );
 
-    if (_apiKey.isEmpty) {
-      return _withSuggestedAction(fallbackReply, suggestedAction);
-    }
-
     final isArabicQuestion = _arabicRegex.hasMatch(message);
     final languageRule = isArabicQuestion
         ? 'CRITICAL: The student asked in Arabic. Reply ONLY in clear natural Arabic. Do NOT use Markdown symbols like * or **.'
@@ -289,40 +282,36 @@ Verified Knowledge Base — Delta Technological University (DTU):
     try {
       final response = await http
           .post(
-            Uri.parse(_endpoint),
+            Uri.parse(_backendUrl),
             headers: {
-              'Authorization': 'Bearer $_apiKey',
               'Content-Type': 'application/json',
+              if (_accessToken.isNotEmpty)
+                'Authorization': 'Bearer $_accessToken',
             },
-            body: jsonEncode({
-              'model': _model,
-              'temperature': 0.3,
-              'max_completion_tokens': 350,
-              'messages': apiMessages,
-            }),
+            body: jsonEncode({'messages': apiMessages}),
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 30));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         debugPrint(
-          '[GroqRagAssistantRepository] API error (${response.statusCode}): ${response.body}',
+          '[UniMind Backend] HTTP ${response.statusCode}; using mock fallback.',
         );
         return _withSuggestedAction(fallbackReply, suggestedAction);
       }
 
       final decoded = jsonDecode(response.body);
-      final choices = decoded['choices'];
-      if (choices is List && choices.isNotEmpty) {
-        final content = choices[0]['message']?['content']?.toString().trim();
-        if (content != null && content.isNotEmpty) {
-          return AssistantReply(
-            text: content,
-            suggestedLocation: fallbackReply.suggestedLocation,
-            clarificationOptions: fallbackReply.clarificationOptions,
-            suggestedAction: suggestedAction ?? fallbackReply.suggestedAction,
-          );
-        }
+      final data = decoded is Map ? decoded['data'] : null;
+      final replyText = data is Map ? data['reply']?.toString().trim() : null;
+
+      if (replyText != null && replyText.isNotEmpty) {
+        return AssistantReply(
+          text: replyText,
+          suggestedLocation: fallbackReply.suggestedLocation,
+          clarificationOptions: fallbackReply.clarificationOptions,
+          suggestedAction: suggestedAction ?? fallbackReply.suggestedAction,
+        );
       }
+
       return _withSuggestedAction(fallbackReply, suggestedAction);
     } catch (e) {
       debugPrint('[GroqRagAssistantRepository] Fallback used due to: $e');

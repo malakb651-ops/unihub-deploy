@@ -10,25 +10,31 @@ import 'package:record/record.dart';
 
 import 'voice_service.dart';
 
+String _defaultTranscriptionEndpoint() {
+  const backendUrl = String.fromEnvironment(
+    'UNIHUB_BACKEND_URL',
+    defaultValue: 'http://localhost:3000',
+  );
+
+  final baseUrl = backendUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  return baseUrl.endsWith('/ai/transcribe')
+      ? baseUrl
+      : '$baseUrl/ai/transcribe';
+}
+
 class WindowsTtsVoiceService implements VoiceService {
+  static const String _accessToken = String.fromEnvironment(
+    'UNIHUB_ACCESS_TOKEN',
+    defaultValue: '',
+  );
   WindowsTtsVoiceService({
     String? sttEndpoint,
-    String? sttApiKey,
     String? sttModel,
     this.languageCode,
     this.maxRecordDuration = const Duration(seconds: 15),
     this.silenceDuration = const Duration(milliseconds: 2000),
     this.silenceThresholdDb = -38.0,
-  }) : _sttEndpoint =
-           sttEndpoint ??
-           const String.fromEnvironment(
-             'STT_ENDPOINT',
-             defaultValue:
-                 'https://api.groq.com/openai/v1/audio/transcriptions',
-           ),
-       _sttApiKey =
-           sttApiKey ??
-           const String.fromEnvironment('STT_API_KEY', defaultValue: ''),
+  }) : _sttEndpoint = sttEndpoint ?? _defaultTranscriptionEndpoint(),
        _sttModel =
            sttModel ??
            const String.fromEnvironment(
@@ -37,7 +43,6 @@ class WindowsTtsVoiceService implements VoiceService {
            );
 
   final String _sttEndpoint;
-  final String _sttApiKey;
   final String _sttModel;
   final String? languageCode;
   final Duration maxRecordDuration;
@@ -138,11 +143,6 @@ class WindowsTtsVoiceService implements VoiceService {
         return '';
       }
 
-      if (_sttApiKey.isEmpty && _sttEndpoint.contains('api.groq.com')) {
-        debugPrint('[WindowsTtsVoiceService] Missing STT_API_KEY.');
-        return '';
-      }
-
       final text = await _transcribeAudio(audioFile, isArabic: isArabic);
       return _cleanTranscription(text);
     } catch (e) {
@@ -195,10 +195,10 @@ class WindowsTtsVoiceService implements VoiceService {
     required bool isArabic,
   }) async {
     final request = http.MultipartRequest('POST', Uri.parse(_sttEndpoint));
-
-    if (_sttApiKey.isNotEmpty) {
-      request.headers['Authorization'] = 'Bearer $_sttApiKey';
+    if (_accessToken.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $_accessToken';
     }
+
     if (_sttModel.isNotEmpty) {
       request.fields['model'] = _sttModel;
     }
@@ -225,8 +225,10 @@ class WindowsTtsVoiceService implements VoiceService {
     }
 
     final decoded = jsonDecode(body);
-    if (decoded is Map<String, dynamic>) {
-      return (decoded['text'] as String? ?? '').trim();
+    if (decoded is Map) {
+      final data = decoded['data'];
+      final transcription = data is Map ? data['text'] : decoded['text'];
+      return transcription?.toString().trim() ?? '';
     }
     return '';
   }
