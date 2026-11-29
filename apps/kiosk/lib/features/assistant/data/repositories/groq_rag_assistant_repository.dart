@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/assistant_reply.dart';
+import '../../models/conversation_turn.dart';
 import 'assistant_repository.dart';
 import 'mock_assistant_repository.dart';
 
@@ -82,8 +83,11 @@ Verified Knowledge Base — Delta Technological University (DTU):
 ''';
 
   @override
-  Future<AssistantReply> sendMessage(String message) async {
-    final fallbackReply = await _fallback.sendMessage(message);
+  Future<AssistantReply> sendMessage(
+    String message, {
+    List<ConversationTurn> history = const [],
+  }) async {
+    final fallbackReply = await _fallback.sendMessage(message, history: history);
 
     if (_apiKey.isEmpty) {
       return fallbackReply;
@@ -94,6 +98,22 @@ Verified Knowledge Base — Delta Technological University (DTU):
         ? 'CRITICAL: The student asked in Arabic. Reply ONLY in clear natural Arabic. Do NOT use Markdown symbols like * or **.'
         : 'CRITICAL: The student asked in English. Reply ONLY in clear natural English. Do NOT write any Arabic words and do NOT use Markdown symbols like * or **.';
 
+    final recentHistory = history.length > 8
+        ? history.sublist(history.length - 8)
+        : history;
+
+    final apiMessages = <Map<String, String>>[
+      {
+        'role': 'system',
+        'content': '$_systemPrompt\n\n$languageRule',
+      },
+      for (final turn in recentHistory)
+        {
+          'role': turn.role == ConversationRole.user ? 'user' : 'assistant',
+          'content': turn.content,
+        },
+      {'role': 'user', 'content': message},
+    ];
     try {
       final response = await http
           .post(
@@ -106,13 +126,7 @@ Verified Knowledge Base — Delta Technological University (DTU):
               'model': _model,
               'temperature': 0.3,
               'max_completion_tokens': 350,
-              'messages': [
-                {
-                  'role': 'system',
-                  'content': '$_systemPrompt\n\n$languageRule',
-                },
-                {'role': 'user', 'content': message},
-              ],
+              'messages': apiMessages,
             }),
           )
           .timeout(const Duration(seconds: 20));

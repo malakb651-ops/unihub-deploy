@@ -4,6 +4,7 @@ import '../data/repositories/assistant_repository.dart';
 import '../data/services/voice_service.dart';
 import '../models/assistant_reply.dart';
 import '../models/chat_message.dart';
+import '../models/conversation_turn.dart';
 import 'assistant_strings.dart';
 
 /// What the assistant is doing right now. Drives the header status pill.
@@ -72,6 +73,20 @@ class AssistantController extends ChangeNotifier {
     _notify();
   }
 
+  List<ConversationTurn> _buildHistory() {
+    if (_messages.length <= 1) return const [];
+
+    return [
+      for (final message in _messages.skip(1))
+        if (message.id != _errorMessageId)
+          ConversationTurn(
+            role: message.isFromUser
+                ? ConversationRole.user
+                : ConversationRole.assistant,
+            content: message.text,
+          ),
+    ];
+  }
   void _addGreeting() {
     _addMessage(text: strings.greeting, sender: MessageSender.assistant);
   }
@@ -98,6 +113,7 @@ class AssistantController extends ChangeNotifier {
     if (trimmed.isEmpty || _isLoading) return;
 
     final session = _session;
+    final history = _buildHistory();
     _lastUserText = trimmed;
     _errorMessageId = null;
 
@@ -107,7 +123,7 @@ class AssistantController extends ChangeNotifier {
     _notify();
 
     try {
-      final reply = await _repository.sendMessage(trimmed);
+      final reply = await _repository.sendMessage(trimmed, history: history);
       if (session != _session) return;
 
       _lastReply = reply;

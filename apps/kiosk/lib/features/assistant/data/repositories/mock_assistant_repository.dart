@@ -1,4 +1,5 @@
 import '../../models/assistant_reply.dart';
+import '../../models/conversation_turn.dart';
 import '../../models/campus_location.dart';
 import 'assistant_repository.dart';
 
@@ -323,7 +324,10 @@ class MockAssistantRepository implements AssistantRepository {
   ];
 
   @override
-  Future<AssistantReply> sendMessage(String message) async {
+  Future<AssistantReply> sendMessage(
+    String message, {
+    List<ConversationTurn> history = const [],
+  }) async {
     await Future.delayed(const Duration(milliseconds: 350));
 
     final question = _normalize(message);
