@@ -16,6 +16,7 @@ class ChatInputField extends StatefulWidget {
     required this.isSpeaking,
     this.strings = const AssistantStrings(isArabic: true),
     this.onUserActivity,
+    this.onVoiceSend,
   });
 
   final ValueChanged<String> onSend;
@@ -26,6 +27,7 @@ class ChatInputField extends StatefulWidget {
   final bool isSpeaking;
   final AssistantStrings strings;
   final VoidCallback? onUserActivity;
+  final ValueChanged<String>? onVoiceSend;
 
   @override
   State<ChatInputField> createState() => _ChatInputFieldState();
@@ -34,12 +36,21 @@ class ChatInputField extends StatefulWidget {
 class _ChatInputFieldState extends State<ChatInputField> {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  bool _hasVoiceTranscript = false;
 
   void _submit() {
     final text = _textController.text.trim();
     if (text.isEmpty || widget.isBusy) return;
 
-    widget.onSend(text);
+    final cameFromVoice = _hasVoiceTranscript;
+    _hasVoiceTranscript = false;
+
+    if (cameFromVoice && widget.onVoiceSend != null) {
+      widget.onVoiceSend!(text);
+    } else {
+      widget.onSend(text);
+    }
+
     _textController.clear();
   }
 
@@ -54,6 +65,7 @@ class _ChatInputFieldState extends State<ChatInputField> {
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
+    _hasVoiceTranscript = true;
     _focusNode.requestFocus();
     widget.onUserActivity?.call();
   }
@@ -88,7 +100,12 @@ class _ChatInputFieldState extends State<ChatInputField> {
             child: TextField(
               controller: _textController,
               focusNode: _focusNode,
-              onChanged: (_) => widget.onUserActivity?.call(),
+              onChanged: (value) {
+                if (value.trim().isEmpty) {
+                  _hasVoiceTranscript = false;
+                }
+                widget.onUserActivity?.call();
+              },
               enabled: !widget.isBusy,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _submit(),

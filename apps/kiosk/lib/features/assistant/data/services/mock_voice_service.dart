@@ -13,6 +13,12 @@ class MockVoiceService implements VoiceService {
   Future<void> stopListening() async {}
 
   @override
+  Future<void> prepareSpeech(String text) async {}
+
+  @override
+  void clearSpeechCache() {}
+
+  @override
   Future<void> speak(String text) async {
     await Future<void>.delayed(const Duration(milliseconds: 500));
   }

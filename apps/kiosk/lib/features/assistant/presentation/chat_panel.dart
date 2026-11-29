@@ -30,14 +30,20 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void scroll() {
       if (!mounted || !_scrollController.hasClients) return;
 
       _scrollController.animateTo(
         _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scroll();
+
+      Future<void>.delayed(const Duration(milliseconds: 260), scroll);
     });
   }
 
@@ -187,6 +193,7 @@ class _ChatPanelState extends State<ChatPanel> {
     final controller = widget.controller;
     final isError = message.id == controller.errorMessageId;
     final isReply = !message.isFromUser && !isError && message.id != greetingId;
+    final replyData = controller.replyFor(message.id);
     final isBusy =
         controller.isLoading || controller.isListening || controller.isSpeaking;
 
@@ -195,14 +202,34 @@ class _ChatPanelState extends State<ChatPanel> {
       message: message,
       strings: strings,
       isError: isError,
-      locationLabel: message.id == lastAssistantId
-          ? controller.lastReply?.suggestedLocation?.name
-          : null,
+      locationLabel:
+          replyData?.suggestedLocation?.name ??
+          (message.id == lastAssistantId
+              ? controller.lastReply?.suggestedLocation?.name
+              : null),
       onListen: isReply ? () => controller.speakMessage(message) : null,
       listenEnabled: !isBusy,
       isSpeaking:
           controller.isSpeaking && controller.speakingMessageId == message.id,
       onRetry: isError && controller.canRetry ? controller.retryLast : null,
+      clarificationOptions: isReply
+          ? (replyData?.clarificationOptions ?? const [])
+          : const [],
+      onSelectClarification: isReply
+          ? (option) {
+              if (controller.isLoading) return;
+              controller.stopSpeaking();
+              widget.onUserActivity?.call();
+              controller.sendTextMessage(option);
+            }
+          : null,
+      suggestedAction: isReply ? replyData?.suggestedAction : null,
+      onActionTap: isReply
+          ? (routeName) {
+              controller.stopSpeaking();
+              Navigator.of(context).pushNamed(routeName);
+            }
+          : null,
     );
   }
 
@@ -365,6 +392,9 @@ class _ChatPanelState extends State<ChatPanel> {
             ChatInputField(
               strings: strings,
               onSend: controller.sendTextMessage,
+              onVoiceSend: (text) {
+                controller.sendTextMessage(text, autoSpeak: true);
+              },
               onVoice: controller.listenToText,
               onUserActivity: widget.onUserActivity,
               onStopVoice: controller.stopVoiceListening,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories/assistant_repository.dart';
@@ -23,6 +25,7 @@ class AssistantController extends ChangeNotifier {
   }
 
   final List<ChatMessage> _messages = [];
+  final Map<String, AssistantReply> _repliesByMessageId = {};
 
   bool _isArabic;
   bool _isLoading = false;
@@ -48,6 +51,7 @@ class AssistantController extends ChangeNotifier {
   bool get isSpeaking => _isSpeaking;
   String? get speakingMessageId => _speakingMessageId;
   AssistantReply? get lastReply => _lastReply;
+  AssistantReply? replyFor(String messageId) => _repliesByMessageId[messageId];
   String? get errorMessageId => _errorMessageId;
 
   bool get canRetry =>
@@ -87,6 +91,7 @@ class AssistantController extends ChangeNotifier {
           ),
     ];
   }
+
   void _addGreeting() {
     _addMessage(text: strings.greeting, sender: MessageSender.assistant);
   }
@@ -108,7 +113,7 @@ class AssistantController extends ChangeNotifier {
     return message;
   }
 
-  Future<void> sendTextMessage(String text) async {
+  Future<void> sendTextMessage(String text, {bool autoSpeak = false}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _isLoading) return;
 
@@ -127,7 +132,20 @@ class AssistantController extends ChangeNotifier {
       if (session != _session) return;
 
       _lastReply = reply;
-      _addMessage(text: reply.text, sender: MessageSender.assistant);
+      final added = _addMessage(
+        text: reply.text,
+        sender: MessageSender.assistant,
+      );
+      _repliesByMessageId[added.id] = reply;
+
+      // Prepare audio in the background so Listen can start faster.
+      if (autoSpeak) {
+        _isLoading = false;
+        _notify();
+        await _speak(reply.text, messageId: added.id);
+      } else {
+        unawaited(_voiceService.prepareSpeech(reply.text));
+      }
     } catch (_) {
       if (session != _session) return;
 
@@ -231,6 +249,7 @@ class AssistantController extends ChangeNotifier {
     _session++;
     _voiceService.stopSpeaking();
     _voiceService.stopListening();
+    _voiceService.clearSpeechCache();
 
     _isLoading = false;
     _isListening = false;
@@ -238,6 +257,7 @@ class AssistantController extends ChangeNotifier {
     _speakingMessageId = null;
 
     _messages.clear();
+    _repliesByMessageId.clear();
     _lastReply = null;
     _lastUserText = null;
     _errorMessageId = null;
@@ -255,6 +275,7 @@ class AssistantController extends ChangeNotifier {
     _disposed = true;
     _voiceService.stopSpeaking();
     _voiceService.stopListening();
+    _voiceService.clearSpeechCache();
     super.dispose();
   }
 }

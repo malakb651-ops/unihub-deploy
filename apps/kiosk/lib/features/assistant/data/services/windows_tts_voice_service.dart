@@ -47,6 +47,13 @@ class WindowsTtsVoiceService implements VoiceService {
   final AudioPlayer _player = AudioPlayer();
   final AudioRecorder _recorder = AudioRecorder();
 
+  // Recent prepared audio, kept in memory for fast playback.
+  final Map<String, Uint8List> _speechCache = {};
+  final Map<String, Future<Uint8List?>> _speechPreparations = {};
+
+  int _cacheGeneration = 0;
+  static const int _maxCachedSpeechItems = 8;
+
   static final RegExp _arabicRegex = RegExp(r'[\u0600-\u06FF]');
 
   static const String _arabicPrompt =
@@ -236,6 +243,91 @@ class WindowsTtsVoiceService implements VoiceService {
     return trimmed;
   }
 
+  String _voiceFor(String text) {
+    return _arabicRegex.hasMatch(text)
+        ? 'ar-EG-SalmaNeural'
+        : 'en-US-AriaNeural';
+  }
+
+  String _speechCacheKey(String text) {
+    return '${_voiceFor(text)}::$text';
+  }
+
+  Future<Uint8List?> _getOrPrepareSpeech(String text) {
+    final key = _speechCacheKey(text);
+
+    // Move a cache hit to the newest position.
+    final cached = _speechCache.remove(key);
+    if (cached != null) {
+      _speechCache[key] = cached;
+      return Future<Uint8List?>.value(cached);
+    }
+
+    // Reuse an existing preparation request.
+    final existing = _speechPreparations[key];
+    if (existing != null) return existing;
+
+    final generation = _cacheGeneration;
+
+    late final Future<Uint8List?> preparation;
+
+    preparation =
+        (() async {
+          final tts = FlutterEdgeTts(
+            voice: _voiceFor(text),
+            outputFormat: EdgeTtsOutputFormat.audio24Khz96KbitrateMonoMp3,
+          );
+
+          try {
+            final result = await tts.synthesize(text);
+
+            // Do not cache audio from a conversation that has been cleared.
+            if (generation != _cacheGeneration) return null;
+
+            final bytes = result.audioBytes;
+            _speechCache[key] = bytes;
+
+            while (_speechCache.length > _maxCachedSpeechItems) {
+              _speechCache.remove(_speechCache.keys.first);
+            }
+
+            return bytes;
+          } finally {
+            try {
+              await tts.close();
+            } catch (_) {
+              // Do not hide the synthesis result because cleanup failed.
+            }
+          }
+        })().whenComplete(() {
+          if (identical(_speechPreparations[key], preparation)) {
+            _speechPreparations.remove(key);
+          }
+        });
+
+    _speechPreparations[key] = preparation;
+    return preparation;
+  }
+
+  @override
+  Future<void> prepareSpeech(String text) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+
+    try {
+      await _getOrPrepareSpeech(clean);
+    } catch (e) {
+      debugPrint('[WindowsTtsVoiceService] Speech preparation failed: $e');
+    }
+  }
+
+  @override
+  void clearSpeechCache() {
+    _cacheGeneration++;
+    _speechCache.clear();
+    _speechPreparations.clear();
+  }
+
   @override
   Future<void> speak(String text) async {
     final clean = text.trim();
@@ -244,51 +336,44 @@ class WindowsTtsVoiceService implements VoiceService {
     await stopSpeaking();
     final generation = ++_speakGeneration;
 
-    final voice = _arabicRegex.hasMatch(clean)
-        ? 'ar-EG-SalmaNeural'
-        : 'en-US-AriaNeural';
+    final audioBytes = await _getOrPrepareSpeech(clean);
 
-    final tempFile = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}'
-      'unimind_tts_${DateTime.now().microsecondsSinceEpoch}.mp3',
-    );
+    if (generation != _speakGeneration || audioBytes == null) {
+      return;
+    }
+
+    final completer = Completer<void>();
+    _speakCompleter = completer;
 
     StreamSubscription<void>? completeSub;
+
     try {
-      final tts = FlutterEdgeTts(voice: voice);
-      final result = await tts.synthesize(clean);
-      if (generation != _speakGeneration) return;
-
-      await tempFile.writeAsBytes(result.audioBytes, flush: true);
-      if (generation != _speakGeneration) return;
-
-      final completer = Completer<void>();
-      _speakCompleter = completer;
       completeSub = _player.onPlayerComplete.listen((_) {
         if (!completer.isCompleted) {
           completer.complete();
         }
       });
 
-      await _player.play(DeviceFileSource(tempFile.path));
+      // Play the prepared MP3 directly from memory.
+      await _player.play(BytesSource(audioBytes, mimeType: 'audio/mpeg'));
+
+      if (generation != _speakGeneration) return;
+
       await completer.future;
     } finally {
       await completeSub?.cancel();
-      if (_speakCompleter != null &&
-          !_speakCompleter!.isCompleted &&
-          generation == _speakGeneration) {
-        _speakCompleter!.complete();
+
+      if (identical(_speakCompleter, completer)) {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
         _speakCompleter = null;
       }
-      try {
-        if (await tempFile.exists()) {
-          await tempFile.delete();
-        }
-      } catch (_) {}
     }
   }
 
   Future<void> dispose() async {
+    clearSpeechCache();
     await stopSpeaking();
     await stopListening();
     await _player.dispose();

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../../app/navigation/app_routes.dart';
 import '../../models/assistant_reply.dart';
 import '../../models/conversation_turn.dart';
 import 'assistant_repository.dart';
@@ -82,15 +83,189 @@ Verified Knowledge Base — Delta Technological University (DTU):
    - Feedback & Privacy: Students can rate the service at the end; ending the session or walking away automatically clears all temporary chat data.
 ''';
 
+  String _normalize(String text) {
+    return text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[أإآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ؤ', 'و')
+        .replaceAll('ئ', 'ي')
+        .trim();
+  }
+
+  AssistantReply? _detectClarification(
+    String message, {
+    required bool isArabic,
+    required List<ConversationTurn> history,
+  }) {
+    final norm = _normalize(message);
+
+    final mentionsLab =
+        norm.contains('معمل') ||
+        norm.contains('معامل') ||
+        norm.contains('لاب') ||
+        RegExp(r'\blabs?\b').hasMatch(norm);
+
+    final namesProgram =
+        norm.contains('ميكاترونكس') ||
+        norm.contains('mechatronics') ||
+        norm.contains('اوتوترونكس') ||
+        norm.contains('autotronics') ||
+        norm.contains('طاقه') ||
+        norm.contains('renewable') ||
+        norm.contains('تبريد') ||
+        norm.contains('refrigeration') ||
+        norm.contains('اطراف') ||
+        norm.contains('prosthetics') ||
+        norm.contains('معلومات') ||
+        norm.contains('information technology') ||
+        norm.contains('cnc') ||
+        norm.contains('plc') ||
+        norm.contains('روبوت');
+
+    final isFollowUpPronoun =
+        history.isNotEmpty &&
+        (norm.contains('معاملها') ||
+            norm.contains('معامله') ||
+            norm.contains('بتاعته') ||
+            norm.contains('بتاعتها') ||
+            norm.contains('فيه') ||
+            norm.contains('فيها') ||
+            RegExp(r'\b(it|its|they|their|them)\b').hasMatch(norm));
+
+    if (mentionsLab && !namesProgram && !isFollowUpPronoun) {
+      return AssistantReply(
+        text: isArabic
+            ? 'تقصد معامل أي برنامج في جامعة الدلتا التكنولوجية؟ اختار البرنامج المطلوب:'
+            : 'Which program labs at Delta Technological University are you asking about? Choose an option:',
+        clarificationOptions: isArabic
+            ? const [
+                'ما هي معامل برنامج الميكاترونكس؟',
+                'ما هي معامل برنامج الأوتوترونكس؟',
+                'ما هي معامل الطاقة الجديدة والمتجددة؟',
+                'أين يوجد برنامج تكنولوجيا المعلومات؟',
+              ]
+            : const [
+                'What labs are in the Mechatronics program?',
+                'What labs are in the Autotronics program?',
+                'What labs are in Renewable Energy?',
+                'Where is the Information Technology program?',
+              ],
+      );
+    }
+
+    final asksGeneralService =
+        (norm.contains('خدمه') ||
+            norm.contains('خدمات') ||
+            norm.contains('كيوسك') ||
+            norm.contains('service')) &&
+        !norm.contains('تدريب') &&
+        !norm.contains('training') &&
+        !norm.contains('طباعه') &&
+        !norm.contains('اطبع') &&
+        !norm.contains('print') &&
+        !norm.contains('pdf') &&
+        !norm.contains('قيد') &&
+        !norm.contains('درجات') &&
+        !norm.contains('مستند') &&
+        !norm.contains('document') &&
+        !norm.contains('طابور') &&
+        !norm.contains('تذكره') &&
+        !norm.contains('ticket') &&
+        !norm.contains('queue');
+
+    if (asksGeneralService) {
+      return AssistantReply(
+        text: isArabic
+            ? 'أقدر أساعدك في خدمات الكيوسك التالية، اختار الخدمة اللي محتاجها:'
+            : 'I can help you with these UniHub Kiosk services. Which one do you need?',
+        clarificationOptions: isArabic
+            ? const [
+                'إزاي أطبع ملف PDF من الكيوسك؟',
+                'إزاي أطلب شهادة قيد أو مستند رسمي؟',
+                'إزاي أحجز تذكرة طابور E-Ticket؟',
+                'أين يوجد مكتب التدريب والخدمات؟',
+              ]
+            : const [
+                'How do I print a PDF from the kiosk?',
+                'How do I request an official document?',
+                'How do I book a digital queue E-Ticket?',
+                'Where is the Training and Services Office?',
+              ],
+      );
+    }
+
+    return null;
+  }
+
+  AssistantAction? _detectSuggestedAction(String message) {
+    final norm = _normalize(message);
+
+    if (norm.contains('طباعه') ||
+        norm.contains('اطبع') ||
+        norm.contains('pdf') ||
+        norm.contains('print')) {
+      return const AssistantAction(
+        labelAr: 'افتح خدمة طباعة PDF الآن',
+        labelEn: 'Open PDF Printing',
+        routeName: AppRoutes.printing,
+      );
+    }
+
+    if (norm.contains('شهاده قيد') ||
+        norm.contains('اثبات قيد') ||
+        norm.contains('بيان درجات') ||
+        norm.contains('مستند') ||
+        norm.contains('ورق رسمي') ||
+        norm.contains('official document') ||
+        norm.contains('transcript') ||
+        norm.contains('enrollment')) {
+      return const AssistantAction(
+        labelAr: 'افتح طلب المستندات الرسمية',
+        labelEn: 'Open Official Documents',
+        routeName: AppRoutes.documents,
+      );
+    }
+
+    return null;
+  }
+
+  AssistantReply _withSuggestedAction(
+    AssistantReply reply,
+    AssistantAction? action,
+  ) {
+    return AssistantReply(
+      text: reply.text,
+      suggestedLocation: reply.suggestedLocation,
+      clarificationOptions: reply.clarificationOptions,
+      suggestedAction: action ?? reply.suggestedAction,
+    );
+  }
+
   @override
   Future<AssistantReply> sendMessage(
     String message, {
     List<ConversationTurn> history = const [],
   }) async {
-    final fallbackReply = await _fallback.sendMessage(message, history: history);
+    final messageIsArabic = _arabicRegex.hasMatch(message);
+
+    final clarification = _detectClarification(
+      message,
+      isArabic: messageIsArabic,
+      history: history,
+    );
+    if (clarification != null) return clarification;
+
+    final suggestedAction = _detectSuggestedAction(message);
+
+    final fallbackReply = await _fallback.sendMessage(
+      message,
+      history: history,
+    );
 
     if (_apiKey.isEmpty) {
-      return fallbackReply;
+      return _withSuggestedAction(fallbackReply, suggestedAction);
     }
 
     final isArabicQuestion = _arabicRegex.hasMatch(message);
@@ -103,10 +278,7 @@ Verified Knowledge Base — Delta Technological University (DTU):
         : history;
 
     final apiMessages = <Map<String, String>>[
-      {
-        'role': 'system',
-        'content': '$_systemPrompt\n\n$languageRule',
-      },
+      {'role': 'system', 'content': '$_systemPrompt\n\n$languageRule'},
       for (final turn in recentHistory)
         {
           'role': turn.role == ConversationRole.user ? 'user' : 'assistant',
@@ -135,7 +307,7 @@ Verified Knowledge Base — Delta Technological University (DTU):
         debugPrint(
           '[GroqRagAssistantRepository] API error (${response.statusCode}): ${response.body}',
         );
-        return fallbackReply;
+        return _withSuggestedAction(fallbackReply, suggestedAction);
       }
 
       final decoded = jsonDecode(response.body);
@@ -146,13 +318,15 @@ Verified Knowledge Base — Delta Technological University (DTU):
           return AssistantReply(
             text: content,
             suggestedLocation: fallbackReply.suggestedLocation,
+            clarificationOptions: fallbackReply.clarificationOptions,
+            suggestedAction: suggestedAction ?? fallbackReply.suggestedAction,
           );
         }
       }
-      return fallbackReply;
+      return _withSuggestedAction(fallbackReply, suggestedAction);
     } catch (e) {
       debugPrint('[GroqRagAssistantRepository] Fallback used due to: $e');
-      return fallbackReply;
+      return _withSuggestedAction(fallbackReply, suggestedAction);
     }
   }
 }

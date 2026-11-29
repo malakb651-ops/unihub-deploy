@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/assistant_reply.dart';
 import '../../models/chat_message.dart';
 import '../assistant_design.dart';
 import '../assistant_strings.dart';
@@ -16,6 +17,10 @@ class ChatMessageBubble extends StatelessWidget {
     this.listenEnabled = true,
     this.isSpeaking = false,
     this.onRetry,
+    this.clarificationOptions = const [],
+    this.onSelectClarification,
+    this.suggestedAction,
+    this.onActionTap,
   });
 
   final ChatMessage message;
@@ -26,6 +31,10 @@ class ChatMessageBubble extends StatelessWidget {
   final bool listenEnabled;
   final bool isSpeaking;
   final VoidCallback? onRetry;
+  final List<String> clarificationOptions;
+  final ValueChanged<String>? onSelectClarification;
+  final AssistantAction? suggestedAction;
+  final ValueChanged<String>? onActionTap;
 
   static const double _maxBubbleWidth = 560;
   static const double _bubbleRadius = 18;
@@ -149,9 +158,18 @@ class ChatMessageBubble extends StatelessWidget {
 
   Widget _buildAssistantExtras() {
     final label = locationLabel;
-    final hasActions = onListen != null || onRetry != null;
 
-    if (label == null && !hasActions) return const SizedBox.shrink();
+    final hasButtons =
+        onListen != null ||
+        onRetry != null ||
+        (suggestedAction != null && onActionTap != null);
+
+    final hasClarifications =
+        clarificationOptions.isNotEmpty && onSelectClarification != null;
+
+    if (label == null && !hasButtons && !hasClarifications) {
+      return const SizedBox.shrink();
+    }
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -159,8 +177,9 @@ class ChatMessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (label != null) _buildLocationNote(label),
-          if (label != null && hasActions) const SizedBox(height: 10),
-          if (hasActions)
+          if (label != null && (hasButtons || hasClarifications))
+            const SizedBox(height: 10),
+          if (hasButtons)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -181,8 +200,60 @@ class ChatMessageBubble extends StatelessWidget {
                     label: strings.retryAction,
                     onPressed: onRetry,
                   ),
+                if (suggestedAction != null && onActionTap != null)
+                  _ActionButton(
+                    icon: Icons.open_in_new_rounded,
+                    label: suggestedAction!.label(isArabic: strings.isArabic),
+                    onPressed: () {
+                      onActionTap!(suggestedAction!.routeName);
+                    },
+                  ),
               ],
             ),
+          if (hasClarifications) ...[
+            if (hasButtons) const SizedBox(height: 12),
+            Text(
+              strings.isArabic
+                  ? 'اختار من الاختيارات دي:'
+                  : 'Choose an option:',
+              style: const TextStyle(
+                color: AssistantDesign.textSecondary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in clarificationOptions)
+                  ActionChip(
+                    avatar: const Icon(
+                      Icons.auto_awesome,
+                      color: AssistantDesign.accentCyan,
+                      size: 16,
+                    ),
+                    label: Text(option),
+                    labelStyle: const TextStyle(
+                      color: AssistantDesign.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    backgroundColor: AssistantDesign.panelElevated,
+                    side: BorderSide(
+                      color: AssistantDesign.accentCyan.withValues(alpha: 0.45),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AssistantDesign.chipRadius,
+                      ),
+                    ),
+                    onPressed: () => onSelectClarification!(option),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
