@@ -8,36 +8,41 @@ import '../data/services/voice_service.dart';
 import '../models/assistant_reply.dart';
 import '../models/chat_message.dart';
 import '../models/conversation_turn.dart';
+import 'assistant_conversation_store.dart';
 import 'assistant_strings.dart';
 
 /// What the assistant is doing right now. Drives the header status pill.
 enum AssistantStatus { ready, listening, thinking, speaking }
 
 class AssistantController extends ChangeNotifier {
-  final AssistantRepository _repository;
-  final AssistantRepository _offlineRepository;
-  final VoiceService _voiceService;
-
-  final ConnectivityMonitor _connectivity = ConnectivityMonitor();
-  late final Future<void> _connectivityReady;
-
   AssistantController({
     required AssistantRepository repository,
-    required VoiceService voiceService,
+    required this._voiceService,
     AssistantRepository? offlineRepository,
+    AssistantConversationStore? conversationStore,
+    ConnectivityMonitor? connectivityMonitor,
     bool initialIsArabic = true,
     bool initialIsDemoMode = false,
   }) : _repository = repository,
        _offlineRepository = offlineRepository ?? repository,
-       _voiceService = voiceService,
-       _isArabic = initialIsArabic,
+       _connectivity = connectivityMonitor ?? ConnectivityMonitor(),
+       _conversationStore = conversationStore ?? AssistantConversationStore(),
+       _initialIsArabic = initialIsArabic,
+       _isArabic = conversationStore?.languageIsArabic ?? initialIsArabic,
        _isDemoMode = initialIsDemoMode {
-    _addGreeting();
+    _conversationStore.languageIsArabic ??= _isArabic;
+    ensureGreeting();
     _connectivityReady = _connectivity.start(_handleConnectivityChanged);
   }
 
-  final List<ChatMessage> _messages = [];
-  final Map<String, AssistantReply> _repliesByMessageId = {};
+  final AssistantRepository _repository;
+  final AssistantRepository _offlineRepository;
+  final VoiceService _voiceService;
+  final AssistantConversationStore _conversationStore;
+  final bool _initialIsArabic;
+
+  final ConnectivityMonitor _connectivity;
+  late final Future<void> _connectivityReady;
 
   bool _isArabic;
   bool _isDemoMode;
@@ -47,31 +52,32 @@ class AssistantController extends ChangeNotifier {
   bool _isSpeaking = false;
   String? _speakingMessageId;
   bool _disposed = false;
+  AssistantRepository? _activeRepository;
 
-  /// Bumped when the conversation is cleared, so a late reply from the old
-  /// conversation is dropped instead of landing in the new one.
-  int _session = 0;
-
-  AssistantReply? _lastReply;
-  String? _lastUserText;
-  String? _errorMessageId;
+  /// Incremented whenever a request is cancelled or the conversation resets.
+  /// Late responses from an older request are ignored.
+  int _requestGeneration = 0;
 
   bool get isArabic => _isArabic;
   AssistantStrings get strings => AssistantStrings(isArabic: _isArabic);
 
-  List<ChatMessage> get messages => List.unmodifiable(_messages);
+  List<ChatMessage> get messages =>
+      List.unmodifiable(_conversationStore.messages);
   bool get isLoading => _isLoading;
   bool get isListening => _isListening;
   bool get isSpeaking => _isSpeaking;
   bool get isDemoMode => _isDemoMode;
   bool get isOffline => _isOffline;
   String? get speakingMessageId => _speakingMessageId;
-  AssistantReply? get lastReply => _lastReply;
-  AssistantReply? replyFor(String messageId) => _repliesByMessageId[messageId];
-  String? get errorMessageId => _errorMessageId;
+  AssistantReply? get lastReply => _conversationStore.lastReply;
+  AssistantReply? replyFor(String messageId) =>
+      _conversationStore.repliesByMessageId[messageId];
+  String? get errorMessageId => _conversationStore.errorMessageId;
 
   bool get canRetry =>
-      _errorMessageId != null && _lastUserText != null && !_isLoading;
+      _conversationStore.errorMessageId != null &&
+      _conversationStore.lastUserText != null &&
+      !_isLoading;
 
   AssistantStatus get status {
     if (_isListening) return AssistantStatus.listening;
@@ -100,23 +106,28 @@ class AssistantController extends ChangeNotifier {
 
   void toggleLanguage() {
     _isArabic = !_isArabic;
-    if (_messages.length == 1 && !_messages.first.isFromUser) {
-      _messages[0] = ChatMessage(
-        id: _messages[0].id,
+    _conversationStore.languageIsArabic = _isArabic;
+
+    if (_conversationStore.messages.length == 1 &&
+        !_conversationStore.messages.first.isFromUser) {
+      final previous = _conversationStore.messages.first;
+      _conversationStore.messages[0] = ChatMessage(
+        id: previous.id,
         text: strings.greeting,
         sender: MessageSender.assistant,
-        timestamp: _messages[0].timestamp,
+        timestamp: previous.timestamp,
       );
     }
     _notify();
   }
 
   List<ConversationTurn> _buildHistory() {
-    if (_messages.length <= 1) return const [];
+    final messages = _conversationStore.messages;
+    if (messages.length <= 1) return const [];
 
     return [
-      for (final message in _messages.skip(1))
-        if (message.id != _errorMessageId)
+      for (final message in messages.skip(1))
+        if (message.id != _conversationStore.errorMessageId)
           ConversationTurn(
             role: message.isFromUser
                 ? ConversationRole.user
@@ -124,6 +135,14 @@ class AssistantController extends ChangeNotifier {
             content: message.text,
           ),
     ];
+  }
+
+  void ensureGreeting() {
+    _conversationStore.languageIsArabic ??= _isArabic;
+    if (_conversationStore.messages.isEmpty) {
+      _addGreeting();
+      _notify();
+    }
   }
 
   void _addGreeting() {
@@ -143,7 +162,7 @@ class AssistantController extends ChangeNotifier {
       timestamp: now,
     );
 
-    _messages.add(message);
+    _conversationStore.addMessage(message);
     return message;
   }
 
@@ -151,10 +170,10 @@ class AssistantController extends ChangeNotifier {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _isLoading) return;
 
-    final session = _session;
+    final generation = _requestGeneration;
     final history = _buildHistory();
-    _lastUserText = trimmed;
-    _errorMessageId = null;
+    _conversationStore.lastUserText = trimmed;
+    _conversationStore.errorMessageId = null;
 
     _addMessage(text: trimmed, sender: MessageSender.user);
 
@@ -163,24 +182,24 @@ class AssistantController extends ChangeNotifier {
 
     try {
       await _connectivityReady;
-      if (session != _session) return;
+      if (generation != _requestGeneration) return;
 
       final activeRepository = (_isDemoMode || _isOffline)
           ? _offlineRepository
           : _repository;
+      _activeRepository = activeRepository;
 
       final reply = await activeRepository.sendMessage(
         trimmed,
         history: history,
       );
-      if (session != _session) return;
+      if (generation != _requestGeneration) return;
 
-      _lastReply = reply;
       final added = _addMessage(
         text: reply.text,
         sender: MessageSender.assistant,
       );
-      _repliesByMessageId[added.id] = reply;
+      _conversationStore.setReply(added.id, reply);
 
       // Prepare audio in the background so Listen can start faster.
       if (autoSpeak) {
@@ -191,42 +210,78 @@ class AssistantController extends ChangeNotifier {
         unawaited(_voiceService.prepareSpeech(reply.text));
       }
     } catch (_) {
-      if (session != _session) return;
+      if (generation != _requestGeneration) return;
 
-      final failure = AssistantReply(text: strings.failureText);
-      _lastReply = failure;
-
-      _errorMessageId = _addMessage(
+      final failure = AssistantReply(
+        text: strings.failureText,
+        status: AssistantReplyStatus.noAnswer,
+      );
+      final failedMessage = _addMessage(
         text: failure.text,
         sender: MessageSender.assistant,
-      ).id;
+      );
+      _conversationStore.setReply(failedMessage.id, failure);
+      _conversationStore.errorMessageId = failedMessage.id;
     } finally {
-      if (session == _session) {
+      if (generation == _requestGeneration) {
+        _activeRepository = null;
         _isLoading = false;
         _notify();
       }
     }
   }
 
-  Future<void> retryLast() async {
-    final text = _lastUserText;
-    if (!canRetry || text == null) return;
+  /// Cancels the in-flight model request and leaves the student's question in
+  /// the conversation with a retry action. The repository aborts HTTP where
+  /// supported; stale responses are ignored even for mock/custom repositories.
+  void stopGeneration() {
+    if (!_isLoading) return;
 
-    _messages.removeWhere((message) => message.id == _errorMessageId);
-    if (_messages.isNotEmpty && _messages.last.isFromUser) {
-      _messages.removeLast();
+    _requestGeneration++;
+    _cancelActiveRepositoryRequest();
+    _isLoading = false;
+
+    final stopped = AssistantReply(
+      text: strings.generationStoppedText,
+      status: AssistantReplyStatus.noAnswer,
+    );
+    final stoppedMessage = _addMessage(
+      text: stopped.text,
+      sender: MessageSender.assistant,
+    );
+    _conversationStore.setReply(stoppedMessage.id, stopped);
+    _conversationStore.errorMessageId = stoppedMessage.id;
+
+    _notify();
+  }
+
+  void _cancelActiveRepositoryRequest() {
+    final repository = _activeRepository;
+    if (repository is CancellableAssistantRepository) {
+      repository.cancelPendingRequest();
+    }
+    _activeRepository = null;
+  }
+
+  Future<void> retryLast() async {
+    final text = _conversationStore.lastUserText;
+    final errorId = _conversationStore.errorMessageId;
+    if (!canRetry || text == null || errorId == null) return;
+
+    _conversationStore.removeMessage(errorId);
+    if (_conversationStore.messages.isNotEmpty &&
+        _conversationStore.messages.last.isFromUser) {
+      _conversationStore.messages.removeLast();
     }
 
-    _errorMessageId = null;
-    _lastReply = null;
-
+    _conversationStore.errorMessageId = null;
     await sendTextMessage(text);
   }
 
   Future<String> listenToText() async {
     if (_isListening || _isLoading || _isSpeaking) return '';
 
-    final session = _session;
+    final generation = _requestGeneration;
     _isListening = true;
     _notify();
 
@@ -236,13 +291,13 @@ class AssistantController extends ChangeNotifier {
     } catch (_) {
       spokenText = '';
     } finally {
-      if (session == _session) {
+      if (generation == _requestGeneration) {
         _isListening = false;
         _notify();
       }
     }
 
-    if (session != _session) return '';
+    if (generation != _requestGeneration) return '';
     return spokenText.trim();
   }
 
@@ -269,7 +324,7 @@ class AssistantController extends ChangeNotifier {
   }
 
   Future<void> _speak(String text, {String? messageId}) async {
-    final session = _session;
+    final generation = _requestGeneration;
 
     _isSpeaking = true;
     _speakingMessageId = messageId;
@@ -280,7 +335,7 @@ class AssistantController extends ChangeNotifier {
     } catch (_) {
       // Keep the written answer if voice output fails.
     } finally {
-      if (session == _session) {
+      if (generation == _requestGeneration) {
         _isSpeaking = false;
         _speakingMessageId = null;
         _notify();
@@ -288,9 +343,11 @@ class AssistantController extends ChangeNotifier {
     }
   }
 
-  /// Clears conversation & temporary session state for student privacy.
+  /// Clears the current conversation but keeps the selected language.
+  /// Used for the student's explicit New Chat action.
   void clearConversation() {
-    _session++;
+    _requestGeneration++;
+    _cancelActiveRepositoryRequest();
     _voiceService.stopSpeaking();
     _voiceService.stopListening();
     _voiceService.clearSpeechCache();
@@ -300,12 +357,28 @@ class AssistantController extends ChangeNotifier {
     _isSpeaking = false;
     _speakingMessageId = null;
 
-    _messages.clear();
-    _repliesByMessageId.clear();
-    _lastReply = null;
-    _lastUserText = null;
-    _errorMessageId = null;
+    _conversationStore.resetConversation();
+    _addGreeting();
+    _notify();
+  }
 
+  /// Starts a clean student session after the previous session has ended.
+  /// Unlike New Chat, this also restores the default kiosk language.
+  void resetForNewSession() {
+    _requestGeneration++;
+    _cancelActiveRepositoryRequest();
+    _voiceService.stopSpeaking();
+    _voiceService.stopListening();
+    _voiceService.clearSpeechCache();
+
+    _isLoading = false;
+    _isListening = false;
+    _isSpeaking = false;
+    _speakingMessageId = null;
+
+    _conversationStore.clearForEndedSession();
+    _isArabic = _initialIsArabic;
+    _conversationStore.languageIsArabic = _isArabic;
     _addGreeting();
     _notify();
   }
@@ -316,11 +389,24 @@ class AssistantController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_isLoading) {
+      stopGeneration();
+    }
     _disposed = true;
     _connectivity.dispose();
+    _cancelActiveRepositoryRequest();
     _voiceService.stopSpeaking();
     _voiceService.stopListening();
     _voiceService.clearSpeechCache();
+    final repository = _repository;
+    if (repository is CloseableAssistantRepository) {
+      repository.close();
+    }
+    final offlineRepository = _offlineRepository;
+    if (offlineRepository is CloseableAssistantRepository &&
+        !identical(offlineRepository, repository)) {
+      offlineRepository.close();
+    }
     super.dispose();
   }
 }

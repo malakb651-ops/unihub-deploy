@@ -4,6 +4,7 @@ import '../models/assistant_reply.dart';
 import '../models/chat_message.dart';
 import '../models/handover_payload.dart';
 import 'assistant_controller.dart';
+import 'assistant_feature_flags.dart';
 import 'assistant_design.dart';
 import 'assistant_strings.dart';
 import 'widgets/assistant_avatar.dart';
@@ -428,6 +429,9 @@ class _ChatPanelState extends State<ChatPanel> {
               onVoice: controller.listenToText,
               onUserActivity: widget.onUserActivity,
               onStopVoice: controller.stopVoiceListening,
+              onStopGeneration: controller.stopGeneration,
+              isGenerating:
+                  controller.isLoading && AssistantFeatureFlags.stopGeneration,
               isBusy: controller.isLoading || controller.isListening,
               isListening: controller.isListening,
               isSpeaking: controller.isSpeaking,

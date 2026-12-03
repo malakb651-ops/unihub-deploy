@@ -11,7 +11,9 @@ class ChatInputField extends StatefulWidget {
     required this.onSend,
     required this.onVoice,
     required this.onStopVoice,
+    required this.onStopGeneration,
     required this.isBusy,
+    required this.isGenerating,
     required this.isListening,
     required this.isSpeaking,
     this.strings = const AssistantStrings(isArabic: true),
@@ -22,7 +24,9 @@ class ChatInputField extends StatefulWidget {
   final ValueChanged<String> onSend;
   final Future<String> Function() onVoice;
   final VoidCallback onStopVoice;
+  final VoidCallback onStopGeneration;
   final bool isBusy;
+  final bool isGenerating;
   final bool isListening;
   final bool isSpeaking;
   final AssistantStrings strings;
@@ -141,12 +145,18 @@ class _ChatInputFieldState extends State<ChatInputField> {
             ),
           ),
           const SizedBox(width: 12),
-          PulsingMicButton(
-            isListening: widget.isListening,
-            tooltipListening: widget.strings.micTooltipListening,
-            tooltipIdle: widget.strings.micTooltipIdle,
-            onPressed: micEnabled ? _handleVoice : null,
-          ),
+          if (widget.isGenerating)
+            _StopGenerationButton(
+              tooltip: widget.strings.stopGenerationTooltip,
+              onPressed: widget.onStopGeneration,
+            )
+          else
+            PulsingMicButton(
+              isListening: widget.isListening,
+              tooltipListening: widget.strings.micTooltipListening,
+              tooltipIdle: widget.strings.micTooltipIdle,
+              onPressed: micEnabled ? _handleVoice : null,
+            ),
           if (widget.isListening) ...[
             const SizedBox(width: 10),
             _StopRecordingButton(
@@ -169,6 +179,45 @@ class _ChatInputFieldState extends State<ChatInputField> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StopGenerationButton extends StatelessWidget {
+  const _StopGenerationButton({required this.tooltip, required this.onPressed});
+
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AssistantDesign.controlRadius),
+      side: const BorderSide(
+        color: AssistantDesign.statusListening,
+        width: 1.8,
+      ),
+    );
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AssistantDesign.statusListening.withValues(alpha: 0.18),
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onPressed,
+          child: const SizedBox(
+            width: 54,
+            height: 54,
+            child: Icon(
+              Icons.stop_rounded,
+              color: AssistantDesign.statusListening,
+              size: 28,
+            ),
+          ),
+        ),
       ),
     );
   }

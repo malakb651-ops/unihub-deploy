@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import '../../models/assistant_reply.dart';
 import '../../models/conversation_turn.dart';
 import 'assistant_repository.dart';
 import 'mock_assistant_repository.dart';
+import '../../presentation/assistant_feature_flags.dart';
 
 /// UniMind repository backed by the UniHub Backend Proxy with verified Delta
 /// Technological University (DTU) & UniHub Kiosk knowledge, plus automatic
@@ -17,7 +19,11 @@ String _resolveChatEndpoint(String value) {
   return baseUrl.endsWith('/ai/chat') ? baseUrl : '$baseUrl/ai/chat';
 }
 
-class GroqRagAssistantRepository implements AssistantRepository {
+class GroqRagAssistantRepository
+    implements
+        AssistantRepository,
+        CancellableAssistantRepository,
+        CloseableAssistantRepository {
   static const String _accessToken = String.fromEnvironment(
     'UNIHUB_ACCESS_TOKEN',
     defaultValue: '',
@@ -25,7 +31,9 @@ class GroqRagAssistantRepository implements AssistantRepository {
   GroqRagAssistantRepository({
     AssistantRepository? fallback,
     String? backendUrl,
+    http.Client? client,
   }) : _fallback = fallback ?? MockAssistantRepository(),
+       _httpClient = client ?? http.Client(),
        _backendUrl = _resolveChatEndpoint(
          backendUrl ??
              const String.fromEnvironment(
@@ -35,7 +43,26 @@ class GroqRagAssistantRepository implements AssistantRepository {
        );
 
   final AssistantRepository _fallback;
+  final http.Client _httpClient;
   final String _backendUrl;
+  Completer<void>? _activeAbort;
+  bool _closed = false;
+
+  @override
+  void cancelPendingRequest() {
+    final abort = _activeAbort;
+    if (abort != null && !abort.isCompleted) {
+      abort.complete();
+    }
+  }
+
+  @override
+  void close() {
+    if (_closed) return;
+    cancelPendingRequest();
+    _closed = true;
+    _httpClient.close();
+  }
 
   static final RegExp _arabicRegex = RegExp(r'[\u0600-\u06FF]');
 
@@ -237,6 +264,12 @@ Verified Knowledge Base — Delta Technological University (DTU):
       suggestedLocation: reply.suggestedLocation,
       clarificationOptions: reply.clarificationOptions,
       suggestedAction: action ?? reply.suggestedAction,
+      suggestions: reply.suggestions,
+      sources: reply.sources,
+      status: reply.status,
+      actions: reply.actions,
+      steps: reply.steps,
+      locationId: reply.locationId,
     );
   }
 
@@ -255,67 +288,116 @@ Verified Knowledge Base — Delta Technological University (DTU):
     if (clarification != null) return clarification;
 
     final suggestedAction = _detectSuggestedAction(message);
+    if (_closed) {
+      final fallback = await _fallback.sendMessage(message, history: history);
+      return _withSuggestedAction(fallback, suggestedAction);
+    }
 
-    final fallbackReply = await _fallback.sendMessage(
-      message,
-      history: history,
-    );
+    // Create the abort handle before awaiting the Mock fallback so Stop can
+    // cancel the whole operation, not only the later HTTP portion.
+    final abort = Completer<void>();
+    _activeAbort = abort;
+    AssistantReply? fallbackReply;
 
-    final isArabicQuestion = _arabicRegex.hasMatch(message);
-    final languageRule = isArabicQuestion
-        ? 'CRITICAL: The student asked in Arabic. Reply ONLY in clear natural Arabic. Do NOT use Markdown symbols like * or **.'
-        : 'CRITICAL: The student asked in English. Reply ONLY in clear natural English. Do NOT write any Arabic words and do NOT use Markdown symbols like * or **.';
-
-    final recentHistory = history.length > 8
-        ? history.sublist(history.length - 8)
-        : history;
-
-    final apiMessages = <Map<String, String>>[
-      {'role': 'system', 'content': '$_systemPrompt\n\n$languageRule'},
-      for (final turn in recentHistory)
-        {
-          'role': turn.role == ConversationRole.user ? 'user' : 'assistant',
-          'content': turn.content,
-        },
-      {'role': 'user', 'content': message},
-    ];
     try {
-      final response = await http
-          .post(
-            Uri.parse(_backendUrl),
-            headers: {
+      final localFallback = await _fallback.sendMessage(
+        message,
+        history: history,
+      );
+      fallbackReply = localFallback;
+      if (abort.isCompleted) {
+        throw http.RequestAbortedException(Uri.parse(_backendUrl));
+      }
+
+      final languageRule = messageIsArabic
+          ? 'CRITICAL: The student asked in Arabic. Reply ONLY in clear natural Arabic. Do NOT use Markdown symbols like * or **.'
+          : 'CRITICAL: The student asked in English. Reply ONLY in clear natural English. Do NOT write any Arabic words and do NOT use Markdown symbols like * or **.';
+
+      final recentHistory = history.length > 8
+          ? history.sublist(history.length - 8)
+          : history;
+
+      final apiMessages = <Map<String, String>>[
+        {'role': 'system', 'content': '$_systemPrompt\n\n$languageRule'},
+        for (final turn in recentHistory)
+          {
+            'role': turn.role == ConversationRole.user ? 'user' : 'assistant',
+            'content': turn.content,
+          },
+        {'role': 'user', 'content': message},
+      ];
+
+      final request =
+          http.AbortableRequest(
+              'POST',
+              Uri.parse(_backendUrl),
+              abortTrigger: abort.future,
+            )
+            ..headers.addAll({
               'Content-Type': 'application/json',
               if (_accessToken.isNotEmpty)
                 'Authorization': 'Bearer $_accessToken',
-            },
-            body: jsonEncode({'messages': apiMessages}),
-          )
+            })
+            ..body = jsonEncode({'messages': apiMessages});
+
+      final streamedResponse = await _httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamedResponse)
           .timeout(const Duration(seconds: 30));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         debugPrint(
           '[UniMind Backend] HTTP ${response.statusCode}; using mock fallback.',
         );
-        return _withSuggestedAction(fallbackReply, suggestedAction);
+        return _withSuggestedAction(localFallback, suggestedAction);
       }
 
       final decoded = jsonDecode(response.body);
       final data = decoded is Map ? decoded['data'] : null;
-      final replyText = data is Map ? data['reply']?.toString().trim() : null;
+      if (data is Map) {
+        final metadataEnabled = AssistantFeatureFlags.structuredReplyMetadata;
+        final structured = metadataEnabled
+            ? AssistantReply.fromJson(
+                Map<String, dynamic>.from(data),
+                suggestedLocation: localFallback.suggestedLocation,
+                clarificationOptions: localFallback.clarificationOptions,
+                suggestedAction:
+                    suggestedAction ?? localFallback.suggestedAction,
+              )
+            : AssistantReply(
+                text: data['reply']?.toString() ?? '',
+                suggestedLocation: localFallback.suggestedLocation,
+                clarificationOptions: localFallback.clarificationOptions,
+                suggestedAction:
+                    suggestedAction ?? localFallback.suggestedAction,
+              );
 
-      if (replyText != null && replyText.isNotEmpty) {
-        return AssistantReply(
-          text: replyText,
-          suggestedLocation: fallbackReply.suggestedLocation,
-          clarificationOptions: fallbackReply.clarificationOptions,
-          suggestedAction: suggestedAction ?? fallbackReply.suggestedAction,
-        );
+        if (structured.text.trim().isNotEmpty) {
+          return structured;
+        }
       }
 
-      return _withSuggestedAction(fallbackReply, suggestedAction);
+      return _withSuggestedAction(localFallback, suggestedAction);
+    } on http.RequestAbortedException {
+      rethrow;
+    } on TimeoutException {
+      cancelPendingRequest();
+      debugPrint('[UniMind Backend] Request timed out; using mock fallback.');
+      final fallback =
+          fallbackReply ??
+          await _fallback.sendMessage(message, history: history);
+      return _withSuggestedAction(fallback, suggestedAction);
     } catch (e) {
       debugPrint('[GroqRagAssistantRepository] Fallback used due to: $e');
-      return _withSuggestedAction(fallbackReply, suggestedAction);
+      final fallback =
+          fallbackReply ??
+          await _fallback.sendMessage(message, history: history);
+      return _withSuggestedAction(fallback, suggestedAction);
+    } finally {
+      if (identical(_activeAbort, abort)) {
+        _activeAbort = null;
+      }
     }
   }
 }

@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'app_routes.dart';
+import '../../core/session/session_scope.dart';
 import '../../features/assistant/data/repositories/groq_rag_assistant_repository.dart';
 import '../../features/assistant/data/repositories/mock_assistant_repository.dart';
 import '../../features/assistant/data/services/windows_tts_voice_service.dart';
+import '../../features/assistant/presentation/assistant_conversation_scope.dart';
+import '../../features/assistant/presentation/assistant_conversation_store.dart';
+import '../../features/assistant/presentation/assistant_feature_flags.dart';
 import '../../features/assistant/presentation/assistant_screen.dart';
+import 'app_routes.dart';
 
 abstract final class AppRouter {
   static const bool _demoMode = bool.fromEnvironment(
@@ -25,20 +29,39 @@ abstract final class AppRouter {
     if (settings.name == AppRoutes.assistant) {
       return MaterialPageRoute<dynamic>(
         settings: settings,
-        builder: (context) => AssistantScreen(
-          repository: GroqRagAssistantRepository(),
-          offlineRepository: MockAssistantRepository(),
-          voiceService: WindowsTtsVoiceService(),
-          isDemoMode: _demoMode,
-          initialIsArabic: true,
-          inactivityTimeout: const Duration(seconds: 90),
-          timeoutWarningDuration: const Duration(seconds: 10),
-          onBackToMenu: () =>
-              Navigator.of(context).pushReplacementNamed(AppRoutes.home),
-          onEndSession: () =>
+        builder: (context) {
+          final appConversationStore = AssistantConversationScope.of(context);
+          final conversationStore =
+              AssistantFeatureFlags.persistConversationAcrossRoutes
+              ? appConversationStore
+              : AssistantConversationStore();
+          final sessionManager = SessionScope.of(context);
+
+          return AssistantScreen(
+            repository: GroqRagAssistantRepository(),
+            offlineRepository: MockAssistantRepository(),
+            conversationStore: conversationStore,
+            voiceService: WindowsTtsVoiceService(),
+            isDemoMode: _demoMode,
+            initialIsArabic: true,
+            // Keep current timing by default; opt in to the longer typing window.
+            inactivityTimeout: AssistantFeatureFlags.longerInputTimeout
+                ? const Duration(minutes: 2)
+                : const Duration(seconds: 90),
+            timeoutWarningDuration: AssistantFeatureFlags.longerInputTimeout
+                ? const Duration(seconds: 15)
+                : const Duration(seconds: 10),
+            onBackToMenu: () =>
+                Navigator.of(context).pushReplacementNamed(AppRoutes.home),
+            onEndSession: () {
+              sessionManager.endSession();
+              conversationStore.clearForEndedSession();
               Navigator.of(context)
-                  .pushNamedAndRemoveUntil(AppRoutes.feedback, (_) => false),
-        ),
+                  .pushNamedAndRemoveUntil(AppRoutes.feedback, (_) => false);
+            },
+            onSessionTimeout: sessionManager.endSession,
+          );
+        },
       );
     }
 

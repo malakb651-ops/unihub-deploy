@@ -5,11 +5,13 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 
 import { AiService, type UploadedAudioFile } from './ai.service.js';
 import { AiChatDto } from './dto/ai-chat.dto.js';
@@ -23,8 +25,22 @@ export class AiController {
   @Post('chat')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AiAccessTokenGuard, AiRateLimitGuard)
-  chat(@Body() dto: AiChatDto): Promise<{ reply: string }> {
-    return this.aiService.chat(dto);
+  chat(
+    @Body() dto: AiChatDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ reply: string }> {
+    const abortController = new AbortController();
+    const abortWhenClientDisconnects = () => {
+      if (!response.writableEnded) {
+        abortController.abort();
+      }
+    };
+
+    response.once('close', abortWhenClientDisconnects);
+
+    return this.aiService.chat(dto, abortController.signal).finally(() => {
+      response.off('close', abortWhenClientDisconnects);
+    });
   }
 
   @Post('transcribe')

@@ -16,6 +16,13 @@ class AssistantStrings {
       ? 'تعذر الحصول على رد من UniMind حالياً. يرجى التحقق من الاتصال والمحاولة مرة أخرى.'
       : "UniMind can't answer right now. Check the connection and try again.";
 
+  String get generationStoppedText => isArabic
+      ? 'تم إيقاف توليد الرد. يمكنك إعادة المحاولة.'
+      : 'Response generation was stopped. You can try again.';
+
+  String get stopGenerationTooltip =>
+      isArabic ? 'إيقاف توليد الرد' : 'Stop response generation';
+
   String get statusReady => isArabic ? 'جاهز للمساعدة' : 'Ready';
   String get statusListening => isArabic ? 'جاري الاستماع...' : 'Listening';
   String get statusThinking => isArabic ? 'جاري التفكير...' : 'Thinking';

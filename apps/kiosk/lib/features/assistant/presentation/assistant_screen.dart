@@ -7,6 +7,7 @@ import '../data/repositories/assistant_repository.dart';
 import '../data/services/voice_service.dart';
 import '../models/campus_location.dart';
 import 'assistant_controller.dart';
+import 'assistant_conversation_store.dart';
 import 'assistant_design.dart';
 import 'assistant_strings.dart';
 import 'chat_panel.dart';
@@ -20,6 +21,7 @@ class AssistantScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.offlineRepository,
+    this.conversationStore,
     required this.voiceService,
     this.initialIsArabic = true,
     this.startInStandby = true,
@@ -34,6 +36,7 @@ class AssistantScreen extends StatefulWidget {
 
   final AssistantRepository repository;
   final AssistantRepository? offlineRepository;
+  final AssistantConversationStore? conversationStore;
   final VoiceService voiceService;
   final bool initialIsArabic;
   final bool startInStandby;
@@ -64,6 +67,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _controller = AssistantController(
       repository: widget.repository,
       offlineRepository: widget.offlineRepository,
+      conversationStore: widget.conversationStore,
       voiceService: widget.voiceService,
       initialIsArabic: widget.initialIsArabic,
       initialIsDemoMode: widget.isDemoMode,
@@ -78,6 +82,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   void _startSessionFromStandby() {
     if (!mounted) return;
 
+    _controller.ensureGreeting();
     setState(() {
       _inStandby = false;
       _isEndingSession = false;
@@ -155,8 +160,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     _isEndingSession = true;
     _inactivityTimer?.cancel();
 
-    // Clear messages and temporary session data.
-    _controller.clearConversation();
+    // End the previous student session and start fresh when the visitor resumes.
+    widget.onSessionTimeout?.call();
+    _controller.resetForNewSession();
 
     if (!mounted) return;
 

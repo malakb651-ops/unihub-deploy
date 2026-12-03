@@ -37,7 +37,14 @@ export class AiService {
 
   constructor(private readonly config: ConfigService) {}
 
-  async chat(dto: AiChatDto): Promise<{ reply: string }> {
+  async chat(
+    dto: AiChatDto,
+    clientDisconnectSignal?: AbortSignal,
+  ): Promise<{ reply: string }> {
+    if (clientDisconnectSignal?.aborted) {
+      return { reply: '' };
+    }
+
     const messages = dto.messages;
 
     if (
@@ -72,10 +79,18 @@ export class AiService {
     const model =
       this.config.get<string>('GROQ_MODEL') || 'openai/gpt-oss-20b';
 
-    let response: Response;
+    const upstreamAbortController = new AbortController();
+    const abortUpstreamOnClientDisconnect = () =>
+      upstreamAbortController.abort();
+    clientDisconnectSignal?.addEventListener(
+      'abort',
+      abortUpstreamOnClientDisconnect,
+      { once: true },
+    );
+    const timeout = setTimeout(() => upstreamAbortController.abort(), 20_000);
 
     try {
-      response = await fetch(
+      const response = await fetch(
         'https://api.groq.com/openai/v1/chat/completions',
         {
           method: 'POST',
@@ -89,47 +104,62 @@ export class AiService {
             max_completion_tokens: 350,
             messages,
           }),
-          signal: AbortSignal.timeout(20_000),
+          signal: upstreamAbortController.signal,
         },
       );
+
+      if (!response.ok) {
+        this.logger.warn(`Groq returned HTTP ${response.status}.`);
+        throw new ServiceUnavailableException(
+          'The AI provider could not complete the request.',
+        );
+      }
+
+      let result: GroqResponse;
+      try {
+        result = (await response.json()) as GroqResponse;
+      } catch {
+        if (clientDisconnectSignal?.aborted) {
+          this.logger.debug('Client disconnected while reading the AI response.');
+          return { reply: '' };
+        }
+        throw new ServiceUnavailableException(
+          'The AI provider returned an invalid response.',
+        );
+      }
+
+      const reply = result.choices?.[0]?.message?.content;
+      if (typeof reply !== 'string' || !reply.trim()) {
+        throw new ServiceUnavailableException(
+          'The AI provider returned an empty response.',
+        );
+      }
+
+      return { reply: reply.trim() };
     } catch (error) {
+      if (clientDisconnectSignal?.aborted) {
+        this.logger.debug('Client disconnected; upstream chat request aborted.');
+        return { reply: '' };
+      }
+      if (error instanceof ServiceUnavailableException) {
+        throw error;
+      }
+
       this.logger.warn(
         `Groq connection failed: ${
           error instanceof Error ? error.name : 'Unknown error'
         }`,
       );
-
       throw new ServiceUnavailableException(
         'The AI provider is temporarily unavailable.',
       );
-    }
-
-    if (!response.ok) {
-      this.logger.warn(`Groq returned HTTP ${response.status}.`);
-      throw new ServiceUnavailableException(
-        'The AI provider could not complete the request.',
+    } finally {
+      clearTimeout(timeout);
+      clientDisconnectSignal?.removeEventListener(
+        'abort',
+        abortUpstreamOnClientDisconnect,
       );
     }
-
-    let result: GroqResponse;
-
-    try {
-      result = (await response.json()) as GroqResponse;
-    } catch {
-      throw new ServiceUnavailableException(
-        'The AI provider returned an invalid response.',
-      );
-    }
-
-    const reply = result.choices?.[0]?.message?.content;
-
-    if (typeof reply !== 'string' || !reply.trim()) {
-      throw new ServiceUnavailableException(
-        'The AI provider returned an empty response.',
-      );
-    }
-
-    return { reply: reply.trim() };
   }
 
   async transcribe(

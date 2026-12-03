@@ -7,3 +7,15 @@ abstract interface class AssistantRepository {
     List<ConversationTurn> history = const [],
   });
 }
+
+/// Optional capability for repositories that can abort an in-flight request.
+abstract interface class CancellableAssistantRepository
+    implements AssistantRepository {
+  void cancelPendingRequest();
+}
+
+/// Optional lifecycle capability for repositories that own resources.
+abstract interface class CloseableAssistantRepository
+    implements AssistantRepository {
+  void close();
+}
